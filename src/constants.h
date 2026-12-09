@@ -67,6 +67,7 @@ constexpr int slow_debug_enabled = 0;
 inline void set_cms_opts(CMSat::SATSolver& s, const ArjunInt::Config& conf) {
     s.set_option("absbudget", std::to_string(conf.cms_abs_budget));
     s.set_option("sweep", std::to_string(conf.cms_sweep));
+    if (!conf.cms_oracle_dump.empty()) s.set_option("oracledump", conf.cms_oracle_dump);
 }
 
 inline double safe_div(double a, double b) noexcept {
