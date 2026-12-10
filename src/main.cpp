@@ -365,6 +365,7 @@ void add_arjun_options() {
     myopt("--cmsabsbudget", conf.cms_abs_budget, "CMS: absolute intree/distill budgets instead of search-relative ones");
     myopt("--cmssweep", conf.cms_sweep, "CMS: SAT sweeping (occ-sweep)");
     myopt("--cmsoracledump", conf.cms_oracle_dump, "CMS: write the CNF of every oracle-vivif/oracle-sparsify call to PREFIX-<n>-<token>.cnf, replayable with cryptominisat5 --oraclerun");
+    myopt("--cmsoracleskipbins", conf.cms_oracle_skip_bins, "CMS: oracle vivification never tries to shorten binary clauses (that is probing)");
 
     program.add_argument("files").remaining().help("input file and output file");
 }
@@ -396,6 +397,7 @@ void set_config(ArjunNS::Arjun* arj) {
     arj->set_cms_abs_budget(conf.cms_abs_budget);
     arj->set_cms_sweep(conf.cms_sweep);
     arj->set_cms_oracle_dump(conf.cms_oracle_dump);
+    arj->set_cms_oracle_skip_bins(conf.cms_oracle_skip_bins);
     if (do_gates) {
       arj->set_or_gate_based(conf.or_gate_based);
       arj->set_ite_gate_based(conf.ite_gate_based);

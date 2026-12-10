@@ -61,6 +61,7 @@ struct Config {
     int cms_abs_budget = 1;
     int cms_sweep = 0;
     std::string cms_oracle_dump; // CMS --oracledump prefix, empty = off
+    int cms_oracle_skip_bins = 0;
     int extend_ccnr = 0;
     std::string debug_synth;
     // If set, dump guess AIGs at each restart to <prefix>-restart<N>.aig/.v.
