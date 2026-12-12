@@ -26,6 +26,8 @@ def find_arjun_time(fname):
     arjun_sha1 = None
     sbva_sha1 = None
     cms_sha1 = None
+    cadical_sha1 = None
+    cadiback_sha1 = None
 
     input_vars = None
     start_to_define_vars = None
@@ -95,6 +97,14 @@ def find_arjun_time(fname):
                 match = re.search(r'CMS SHA1:\s*(\w+)', line)
                 if match:
                     cms_sha1 = match.group(1)
+            if cadical_sha1 is None and "c o CaDiCaL SHA1:" in line:
+                match = re.search(r'CaDiCaL SHA1:\s*(\w+)', line)
+                if match:
+                    cadical_sha1 = match.group(1)
+            if cadiback_sha1 is None and "c o CadiBack SHA1:" in line:
+                match = re.search(r'CadiBack SHA1:\s*(\w+)', line)
+                if match:
+                    cadiback_sha1 = match.group(1)
 
             if "start do_synthesis" in line:
                 if input_vars is None and "[get-var-types] Num input vars:" in line:
@@ -190,6 +200,8 @@ def find_arjun_time(fname):
         "arjun_sha1": arjun_sha1,
         "sbva_sha1": sbva_sha1,
         "cms_sha1": cms_sha1,
+        "cadical_sha1": cadical_sha1,
+        "cadiback_sha1": cadiback_sha1,
         "input_vars": input_vars,
         "start_to_define_vars": start_to_define_vars,
         "orig_total_vars": orig_total_vars,
@@ -679,6 +691,8 @@ COLUMNS = [
     ("arjun_sha1",              "TEXT"),
     ("sbva_sha1",               "TEXT"),
     ("cms_sha1",                "TEXT"),
+    ("cadical_sha1",            "TEXT"),
+    ("cadiback_sha1",           "TEXT"),
     ("input_vars",              "INTEGER"),
     ("start_to_define_vars",    "INTEGER"),
     ("orig_total_vars",         "INTEGER"),
