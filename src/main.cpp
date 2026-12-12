@@ -85,6 +85,8 @@ bool cover_done = false;
 int use_brute_force_synth = 1;
 int do_unate_def = true;
 int do_backward = true;
+int aig_rw_interp = 1;
+int aig_rw_final = 1;
 string debug_minim;
 int mode = 0;
 unique_ptr<FieldGen> fg = nullptr;
@@ -222,6 +224,10 @@ void add_arjun_options() {
         "cover(ticks=N) is a covering run of N million ticks, never the last. "
         "Params: max_repairs, samples, seed, min_gain_split, "
         "max_depth, sampler_fixed_conflicts, and other CegrConf fields.");
+
+    myopt("--aigrwinterp", aig_rw_interp, "Simplify the AIGs after extend and backward (interpolation)");
+    myopt("--aigrwsynth", mconf.aig_rewrite, "Rewrite the AIGs before Cegr, at its restarts and in its bve strategy");
+    myopt("--aigrwfinal", aig_rw_final, "Rewrite (and balance) the final AIGs before writing them");
 
     // Restarting
     myopt("--crestart", mconf.restart,
@@ -697,14 +703,14 @@ void do_synth_2qbf() {
     if (etof_conf.do_extend_indep && !cnf.all_ys_defined()) {
         arjun->standalone_extend_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-extend_synth.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "extend_synth"));
     }
 
     if (do_backward && !cnf.all_ys_defined()) {
         arjun->standalone_backward_round_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-minim_idep_synt.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "minim_idep_synt"));
     }
 
@@ -727,7 +733,7 @@ void do_synth_2qbf() {
         unate_def();
     }
 
-    cnf.rewrite_aigs(conf.verb);
+    if (mconf.aig_rewrite) cnf.rewrite_aigs(conf.verb);
     SLOW_DEBUG_DO(check_stage(cnf, "rewrite_aigs"));
     if (use_brute_force_synth && !cnf.all_ys_defined()) {
         verb_print(1, "[arjun] Synthesis: brute-force decision trees");
@@ -748,7 +754,7 @@ void do_synth_2qbf() {
 
     // Final output-side compaction, with balance: nothing downstream
     // re-encodes these into a repair loop, so the smallest form wins.
-    cnf.rewrite_aigs(conf.verb, true);
+    if (aig_rw_final) cnf.rewrite_aigs(conf.verb, true);
     auto final_cnf = cnf;
     final_cnf.clear_orig_sampl_defs(); // final should not have orig sampl set defined
     if (!output_file.empty()) {

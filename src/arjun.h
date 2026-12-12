@@ -2131,6 +2131,7 @@ public:
         int inv_guess = 0;
         int32_t max_repairs = std::numeric_limits<int32_t>::max();
         uint32_t restart = 10000;
+        int aig_rewrite = 1; // AIG rewriting before Cegr, at its restarts and in its bve strategy
         int check_repair = 0;
         std::string ganak_binary; // to check if count of error formula is strictly monotonic
 

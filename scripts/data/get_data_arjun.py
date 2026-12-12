@@ -512,14 +512,24 @@ def verify_result(fname):
     return "unknown"
 
 
-def out_aig_nodes(fname):
-    ret = None
+# final AIG size, and the largest one seen along the way (rewriter inputs, restart guesses)
+def aig_sizes(fname):
+    out = None
+    peak = None
     with open(fname, "r", errors="replace") as f:
         for line in f:
             m = re.search(r'\[aig-io\] Writing (\d+) AIG nodes', line)
             if m:
-                ret = int(m.group(1))
-    return ret
+                out = int(m.group(1))
+            m = re.search(r'AIG simplify: before (\d+)k nodes', line)
+            n = int(m.group(1)) * 1000 if m else None
+            m = re.search(r'\[aig-rw\] .*n:(\d+)->', line) or \
+                re.search(r'guess AIGs compacted: (\d+) ->', line)
+            if m:
+                n = int(m.group(1))
+            if n is not None and (peak is None or n > peak):
+                peak = n
+    return {"out_aig_nodes": out, "aig_peak_nodes": peak}
 
 
 def timeout_parse(fname):
@@ -639,7 +649,7 @@ def read_file(fname, files, existing=None):
         files[base]["solved_by"] = arjun_solved_by(fname)
         files[base]["cegr_runs"] = arjun_cegr_runs(fname)
         files[base].update(arjun_def_steps(fname))
-        files[base]["out_aig_nodes"] = out_aig_nodes(fname)
+        files[base].update(aig_sizes(fname))
         return
 
     if fname.endswith(".out_verify"):
@@ -701,6 +711,7 @@ COLUMNS = [
     ("solved_by",               "TEXT"),
     ("verified",                "TEXT"),
     ("out_aig_nodes",           "INTEGER"),
+    ("aig_peak_nodes",          "INTEGER"),
     # --synth: JSON of the CEGR strategies that ran, see arjun_cegr_runs()
     ("cegr_runs",               "TEXT"),
     # covering runs (orig, --2qbf only: orig clauses, simp: after Puura, late: after

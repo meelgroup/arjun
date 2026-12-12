@@ -493,7 +493,7 @@ def gen_mstrategy():
                    # maxsat_better_ctx=1 requires EXTRA_SYNTH — omit from strategies
                    "repair_cache_size",
                    "force_bw_equal",
-                   "inv_guess", "seed", "learn_input_only"]
+                   "inv_guess", "seed", "learn_input_only", "aig_rewrite"]
     #  "ctx_solver_type", "repair_solver_type",
     double_params = ["min_gain_split"]
 
@@ -621,6 +621,9 @@ if __name__ == "__main__":
             , " --coverkeep"
             , " --coverfunblocks"
             , " --puurabackbone"
+            , " --aigrwinterp"
+            , " --aigrwsynth"
+            , " --aigrwfinal"
         ]
         for o in opts:
             val = random.choice([0, 1])
