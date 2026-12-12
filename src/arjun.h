@@ -2178,6 +2178,11 @@ public:
         uint32_t sls_flips = 0; // before sat_minim, per round: flips of a local search that keeps every clause true, for fewer helpers with a false y part
         uint32_t sls_stall = 30; // sls stops after this many flips with no better model
         uint32_t stats_every = 1000; // rounds
+        // The synthesis-specific parts, switchable for ablation
+        bool no_y_cls = true; // after the first X with no Y, x_solver gets the clauses: it then only picks an X with a Y
+        bool components = true; // clauses that share no y are covered apart
+        bool keep_covered = true; // a run that gives up still removes the components it covered, and defines their ys
+        bool fun_blocks = true; // "an earlier model works" of the functions in sqrt(rounds) blocks; false: one chain
     };
 
     struct IndepInfo {

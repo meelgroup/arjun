@@ -500,6 +500,28 @@ def finalize_2qbf(entry):
     entry["mem_out"] = int(any(has_mem_out(parts[k]) for k in ("out_pre", "out_solve") if k in parts))
 
 
+# test-synth -u of the functions a run wrote: ok, wrong, or unknown (e.g. timed out)
+def verify_result(fname):
+    with open(fname, "r", errors="replace") as f:
+        for line in f:
+            if "SUCCESS: AIGs are verified CORRECT" in line or "No AIG-defined variables found" in line \
+                    or "Original CNF is UNSAT" in line:
+                return "ok"
+            if "AIGs are INCORRECT" in line or line.startswith("ERROR") or "ASSERTION FAILURE" in line:
+                return "wrong"
+    return "unknown"
+
+
+def out_aig_nodes(fname):
+    ret = None
+    with open(fname, "r", errors="replace") as f:
+        for line in f:
+            m = re.search(r'\[aig-io\] Writing (\d+) AIG nodes', line)
+            if m:
+                ret = int(m.group(1))
+    return ret
+
+
 def timeout_parse(fname):
     t = None
     signal = None
@@ -617,6 +639,11 @@ def read_file(fname, files, existing=None):
         files[base]["solved_by"] = arjun_solved_by(fname)
         files[base]["cegr_runs"] = arjun_cegr_runs(fname)
         files[base].update(arjun_def_steps(fname))
+        files[base]["out_aig_nodes"] = out_aig_nodes(fname)
+        return
+
+    if fname.endswith(".out_verify"):
+        files[base]["verified"] = verify_result(fname)
         return
 
     if fname.endswith(".out_cadet"):
@@ -672,6 +699,8 @@ COLUMNS = [
     ("decided_by",              "TEXT"),
     # --synth: what defined the last var, see arjun_solved_by()
     ("solved_by",               "TEXT"),
+    ("verified",                "TEXT"),
+    ("out_aig_nodes",           "INTEGER"),
     # --synth: JSON of the CEGR strategies that ran, see arjun_cegr_runs()
     ("cegr_runs",               "TEXT"),
     # covering runs (orig, --2qbf only: orig clauses, simp: after Puura, late: after

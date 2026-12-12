@@ -534,7 +534,7 @@ void CoverComponent::build_funs(Funs& funs) {
     assert(funs.empty());
     // `before`: an earlier model works. In blocks, a chain would be as deep as the rounds
     const uint32_t num_refs = refinements.size();
-    const uint32_t block_size = std::max<uint32_t>(1, std::sqrt(num_refs));
+    const uint32_t block_size = cconf.fun_blocks ? std::max<uint32_t>(1, std::sqrt(num_refs)) : 1;
     vector<aig_lit> first_works;
     aig_lit before_block = aig_mng.new_const(false), in_block = aig_mng.new_const(false);
     for (uint32_t r = 0; r < num_refs; r++) {
@@ -673,7 +673,7 @@ void CoverComponent::block_no_y_cube() {
     }
     // From here on x_solver only picks an X that has a Y: cubes say
     // little, the files that have them need 100k+ of them
-    if (stats.num_cubes == 1) x_solver_gets_cls();
+    if (stats.num_cubes == 1 && cconf.no_y_cls) x_solver_gets_cls();
 }
 
 // x_solver gets all of comp_cls, ys included, so it only proposes X that have a Y

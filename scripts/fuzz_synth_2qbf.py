@@ -335,6 +335,7 @@ def qbf2_nofuns_verdict(fname, proj):
     cmd += " --coversls %d --coverslsstall %d" % (random.choice([0, 0, 3, 100]), random.choice([0, 5, 30]))
     cmd += " --coverbceticks %s" % random.choice([-1, 0.01, 20, 0])
     cmd += " --coverorigticks %s" % random.choice([-1, 0.01, 2000])
+    cmd += " --covercomps %d --coverkeep %d --puurabackbone %d" % (random.randint(0, 1), random.randint(0, 1), random.randint(0, 1))
     cmd += " --iter1grow %d --iter2grow %d" % (random.randint(0, 5), random.choice([0, 10, 100]))
     print(col("Running 2QBF with no functions: ", CYAN) + cmd)
     out, _, code = run(cmd.split() + [fname], 2 * options.maxtime)
@@ -615,6 +616,11 @@ if __name__ == "__main__":
             , " --unatedefeq"
             , " --unatedefeqnoninp"
             , " --bwequal"
+            , " --covernoycls"
+            , " --covercomps"
+            , " --coverkeep"
+            , " --coverfunblocks"
+            , " --puurabackbone"
         ]
         for o in opts:
             val = random.choice([0, 1])

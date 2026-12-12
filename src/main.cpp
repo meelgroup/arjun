@@ -181,6 +181,10 @@ void add_arjun_options() {
     myopt("--coversls", cover_conf.sls_flips, "Covering shortens a refinement by local search before --coverminimsat: at most this many flips of existentials per round, every clause staying satisfied. 0 = off");
     myopt("--coverslsstall", cover_conf.sls_stall, "--coversls stops after this many flips that find no better model");
     myopt("--coverminimsat", cover_conf.sat_minim, "Covering shortens a refinement by SAT calls for a model of the same input whose existentials satisfy more clauses");
+    myopt("--covernoycls", cover_conf.no_y_cls, "After the first input with no output, covering gives its input solver the clauses, so that it only picks inputs that have an output");
+    myopt("--covercomps", cover_conf.components, "Covering covers the clauses that share no output apart");
+    myopt("--coverkeep", cover_conf.keep_covered, "A covering run that gives up still removes the components it covered, and defines their outputs");
+    myopt("--coverfunblocks", cover_conf.fun_blocks, "Covering's Skolem functions test the earlier models in sqrt(rounds) blocks. 0 = one chain");
     myopt("--coverticks", cover_ticks, "A covering run gives up after this many million ticks of SAT solver work. 0 = no limit, negative = no such run. The 1st runs are short, the long one is cover(ticks=N) of --cstrategy");
     myopt("--maxsat", mconf.maxsat_better_ctx, "Use maxsat to find better counterexamples during Cegr");
     myopt("--synthpuura", do_puura,"Rounds of Puura, the CNF simplification, for synthesis and 2QBF. 0 = off");
@@ -350,6 +354,7 @@ void add_arjun_options() {
     myopt("--bveclsmaxsz", simp_conf.bve_cls_max_size, "BVE: refuse a var that occurs in a clause longer than this. 0 = no limit");
     myopt("--bveschedtouched", simp_conf.bve_sched_only_touched, "BVE: only schedule vars whose clauses changed since BVE last looked. 0 = schedule every eligible var");
     myopt("--bvetieminocc", simp_conf.bve_tie_min_occ, "BVE: among equal-size clauses, take first the one whose rarest var occurs the least. 0 = order them by clause ID");
+    myopt("--puurabackbone", simp_conf.do_backbone_puura, "Backbone in Puura's simplification");
     myopt("--backbonelucky", simp_conf.backbone_lucky, "CaDiCaL's lucky phases in cadiback's backbone");
     myopt("--ccnrbudget", simp_conf.backbone_ccnr_mems_limitM, "Mems budget, in millions, for each CCNR local search try that pre-filters backbone candidates. If no model is found, cadiback must test every variable");
     myopt("--puuradistill", simp_conf.puura_distill, "Distillation inside Puura's simplification strategy. 1 = as scheduled, 0 = drop every distill token, 2 = drop only the ones that run before the first occ-bve");
