@@ -247,7 +247,9 @@ All must pass before reporting a change as complete.
   suppression, k-ary AND/OR fusion, ITE / MUX3 detection.
 - `puura.{h,cpp}` — SharpSAT-td-derived simplification.
 - `autarky.cpp`, `backward.cpp`, `extend.cpp`, `minimize.cpp`,
-  `unate_def.cpp` — independent-set extraction passes.
+  `unate_def.cpp` — independent-set extraction passes. unate_def is off by
+  default (`--unatedef 1`): job 3098219 gained 1 without it, and the 2QBF
+  job 2862431 one verdict.
 - `metasolver.h`, `metasolver2.h`, `cachedsolver.h` — SAT-solver wrappers
   used by cegr.
 - `test_aig_rewrite.cpp`, `test_aig_to_cnf.cpp`, `test-synth.cpp` —
