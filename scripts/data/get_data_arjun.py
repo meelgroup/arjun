@@ -668,6 +668,14 @@ def read_file(fname, files, existing=None):
         files[base]["verified"] = verify_result(fname)
         return
 
+    # aiger_to_verilog.py's line on CADET's certificate
+    if fname.endswith(".out_aighdr"):
+        with open(fname, "r", errors="replace") as f:
+            m = re.search(r'c aiger M \d+ I \d+ O \d+ A (\d+)', f.read())
+        if m:
+            files[base]["out_aig_nodes"] = int(m.group(1))
+        return
+
     if fname.endswith(".out_cadet"):
         files[base]["solver"] = "cadet"
         data = find_cadet_time(fname)
