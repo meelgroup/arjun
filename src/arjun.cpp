@@ -1474,7 +1474,9 @@ DLL_PUBLIC void SimplifiedCNF::write_aig_defs(ofstream& out) const {
 
     // 2. Write number of nodes
     uint32_t num_nodes = id_to_node.size();
-    cout << "c o [aig-io] Writing " << num_nodes << " AIG nodes to file." << endl;
+    uint32_t num_ands = 0;
+    for (const auto& [id, a] : id_to_node) num_ands += a->type == AIGT::t_and;
+    cout << "c o [aig-io] Writing " << num_nodes << " AIG nodes (" << num_ands << " AND) to file." << endl;
     out.write((char*)&num_nodes, sizeof(num_nodes));
 
     // 3. Write each node postorder (children first). AND nodes carry their two
