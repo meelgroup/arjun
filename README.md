@@ -156,3 +156,25 @@ functions, as Verilog (`.v`) or as an AIG (`.aig`):
   Both `--synth` and `--2qbf` first try to cover all inputs with a few
   models of the CNF, which gives up by itself when it is not converging. Its
   budget is `--cover` (a work measure, not a time limit); `--cover 0` turns it off.
+
+## Tools
+
+Besides `arjun`, this repository provides:
+
+- `test-synth` (built with `-DENABLE_TESTING=ON`): checks Skolem functions
+  against the CNF or QDIMACS file they are for. `test-synth -u in.qdimacs
+  funs.aig` checks that every function is there and that F(X, f(X)) holds for
+  every X that has a Y; add `-q` for a true 2QBF, where every X must have one.
+  It reads `.aig` (Arjun's) and `.v` (Verilog, port `xN` is var N).
+- `scripts/aiger_to_verilog.py in.aig out.v [in.qdimacs]`: turns an AIGER
+  certificate, e.g. CADET's `-f`, whose inputs and outputs are named by their
+  QDIMACS var numbers, into Verilog for `test-synth`. With the QDIMACS file,
+  vars in no clause get a constant. Streams the AND gates, so certificates of
+  tens of millions of gates fit in memory.
+- `scripts/cnf_delta.py`: clause-level delta debugger for DIMACS CNFs.
+- `scripts/fuzz_synth_2qbf.py`: fuzzer of `--synth` and `--2qbf`, every
+  output checked with `test-synth`.
+- `scripts/bench_2qbf.py`: runs `arjun --2qbf` and CADET on QDIMACS files and
+  compares the verdicts.
+- `scripts/clean_qdimacs.py`: normalizes QDIMACS files (no comments, sorted
+  literals), to find duplicate benchmarks.

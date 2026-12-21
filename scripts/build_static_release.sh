@@ -35,7 +35,9 @@ HASHES=$(./arjun -v 2>&1 || true)
 ARJUN_SHA=$(echo "$HASHES" | grep "Arjun SHA1" | grep -oP '[0-9a-f]{40}' | cut -c1-8)
 SBVA_SHA=$(echo "$HASHES" | grep "SBVA SHA1" | grep -oP '[0-9a-f]{40}' | cut -c1-8)
 CMS_SHA=$(echo "$HASHES" | grep "CMS SHA1" | grep -oP '[0-9a-f]{40}' | cut -c1-8)
+CADICAL_SHA=$(echo "$HASHES" | grep "CaDiCaL SHA1" | grep -oP '[0-9a-f]{40}' | cut -c1-8)
+CADIBACK_SHA=$(echo "$HASHES" | grep "CadiBack SHA1" | grep -oP '[0-9a-f]{40}' | cut -c1-8)
 
-DEST="arjun_${ARJUN_SHA}_${SBVA_SHA}_${CMS_SHA}"
+DEST="arjun_${ARJUN_SHA}_${SBVA_SHA}_${CMS_SHA}_${CADICAL_SHA}_${CADIBACK_SHA}"
 cp arjun "$DEST"
 echo "Copied to $DEST"

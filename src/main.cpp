@@ -83,8 +83,10 @@ double cover_bce_ticks = 5000;
 double cover_orig_budget = 50;
 bool cover_done = false;
 int use_brute_force_synth = 1;
-int do_unate_def = true;
+int do_unate_def = false;
 int do_backward = true;
+int aig_rw_interp = 1;
+int aig_rw_final = 1;
 string debug_minim;
 int mode = 0;
 unique_ptr<FieldGen> fg = nullptr;
@@ -181,6 +183,10 @@ void add_arjun_options() {
     myopt("--coversls", cover_conf.sls_flips, "Covering shortens a refinement by local search before --coverminimsat: at most this many flips of existentials per round, every clause staying satisfied. 0 = off");
     myopt("--coverslsstall", cover_conf.sls_stall, "--coversls stops after this many flips that find no better model");
     myopt("--coverminimsat", cover_conf.sat_minim, "Covering shortens a refinement by SAT calls for a model of the same input whose existentials satisfy more clauses");
+    myopt("--covernoycls", cover_conf.no_y_cls, "After the first input with no output, covering gives its input solver the clauses, so that it only picks inputs that have an output");
+    myopt("--covercomps", cover_conf.components, "Covering covers the clauses that share no output apart");
+    myopt("--coverkeep", cover_conf.keep_covered, "A covering run that gives up still removes the components it covered, and defines their outputs");
+    myopt("--coverfunblocks", cover_conf.fun_blocks, "Covering's Skolem functions test the earlier models in sqrt(rounds) blocks. 0 = one chain");
     myopt("--coverticks", cover_ticks, "A covering run gives up after this many million ticks of SAT solver work. 0 = no limit, negative = no such run. The 1st runs are short, the long one is cover(ticks=N) of --cstrategy");
     myopt("--maxsat", mconf.maxsat_better_ctx, "Use maxsat to find better counterexamples during Cegr");
     myopt("--synthpuura", do_puura,"Rounds of Puura, the CNF simplification, for synthesis and 2QBF. 0 = off");
@@ -218,6 +224,10 @@ void add_arjun_options() {
         "cover(ticks=N) is a covering run of N million ticks, never the last. "
         "Params: max_repairs, samples, seed, min_gain_split, "
         "max_depth, sampler_fixed_conflicts, and other CegrConf fields.");
+
+    myopt("--aigrwinterp", aig_rw_interp, "Simplify the AIGs after extend and backward (interpolation)");
+    myopt("--aigrwsynth", mconf.aig_rewrite, "Rewrite the AIGs before Cegr, at its restarts and in its bve strategy");
+    myopt("--aigrwfinal", aig_rw_final, "Rewrite (and balance) the final AIGs before writing them");
 
     // Restarting
     myopt("--crestart", mconf.restart,
@@ -350,6 +360,7 @@ void add_arjun_options() {
     myopt("--bveclsmaxsz", simp_conf.bve_cls_max_size, "BVE: refuse a var that occurs in a clause longer than this. 0 = no limit");
     myopt("--bveschedtouched", simp_conf.bve_sched_only_touched, "BVE: only schedule vars whose clauses changed since BVE last looked. 0 = schedule every eligible var");
     myopt("--bvetieminocc", simp_conf.bve_tie_min_occ, "BVE: among equal-size clauses, take first the one whose rarest var occurs the least. 0 = order them by clause ID");
+    myopt("--puurabackbone", simp_conf.do_backbone_puura, "Backbone in Puura's simplification");
     myopt("--backbonelucky", simp_conf.backbone_lucky, "CaDiCaL's lucky phases in cadiback's backbone");
     myopt("--ccnrbudget", simp_conf.backbone_ccnr_mems_limitM, "Mems budget, in millions, for each CCNR local search try that pre-filters backbone candidates. If no model is found, cadiback must test every variable");
     myopt("--puuradistill", simp_conf.puura_distill, "Distillation inside Puura's simplification strategy. 1 = as scheduled, 0 = drop every distill token, 2 = drop only the ones that run before the first occ-bve");
@@ -692,14 +703,14 @@ void do_synth_2qbf() {
     if (etof_conf.do_extend_indep && !cnf.all_ys_defined()) {
         arjun->standalone_extend_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-extend_synth.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "extend_synth"));
     }
 
     if (do_backward && !cnf.all_ys_defined()) {
         arjun->standalone_backward_round_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-minim_idep_synt.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "minim_idep_synt"));
     }
 
@@ -722,7 +733,7 @@ void do_synth_2qbf() {
         unate_def();
     }
 
-    cnf.rewrite_aigs(conf.verb);
+    if (mconf.aig_rewrite) cnf.rewrite_aigs(conf.verb);
     SLOW_DEBUG_DO(check_stage(cnf, "rewrite_aigs"));
     if (use_brute_force_synth && !cnf.all_ys_defined()) {
         verb_print(1, "[arjun] Synthesis: brute-force decision trees");
@@ -743,7 +754,7 @@ void do_synth_2qbf() {
 
     // Final output-side compaction, with balance: nothing downstream
     // re-encodes these into a repair loop, so the smallest form wins.
-    cnf.rewrite_aigs(conf.verb, true);
+    if (aig_rw_final) cnf.rewrite_aigs(conf.verb, true);
     auto final_cnf = cnf;
     final_cnf.clear_orig_sampl_defs(); // final should not have orig sampl set defined
     if (!output_file.empty()) {

@@ -111,7 +111,7 @@ lbool CoverSynth::run(vector<lbool>& cex) {
     vector<lbool> cex_internal;
     vector<char> removable;
     lbool ret;
-    if (comps.comps.size() <= 1) {
+    if (comps.comps.size() <= 1 || !cconf.components) {
         auto r = cover_one(cnf.get_clauses(), conf.verb);
         ret = r.ret;
         cex_internal = std::move(r.cex);
@@ -120,7 +120,7 @@ lbool CoverSynth::run(vector<lbool>& cex) {
     if (ret == l_False) assert(!cex_internal.empty());
     else assert(cex_internal.empty());
     if (ret == l_True && cconf.need_funs) set_funs({});
-    if (ret == l_Undef) keep_covered(removable);
+    if (ret == l_Undef && cconf.keep_covered) keep_covered(removable);
     if (ret == l_False) cex = trans.x_to_orig(cnf, cex_internal);
     return ret;
 }

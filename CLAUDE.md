@@ -65,7 +65,7 @@ logs and DB both, for `--synth` and `--2qbf` alike:
 Cluster runs are set up in `../pbs-scripts/`: `creator_synth.sh` +
 `run-synth-trillium.slurm` (`--synth`), `creator_2qbf.sh` +
 `run-2qbf-trillium.slurm` (`--2qbf`). The creator holds the binary name
-(`arjun_<arjun>_<sbva>_<cms>`, 8-char SHAs), `opts_arr` of configs, benchmark
+(`arjun_<arjun>_<sbva>_<cms>_<cadical>_<cadiback>`, 8-char SHAs), `opts_arr` of configs, benchmark
 set, per-job timeout; the slurm `--time` must cover configs x files / cores x
 timeout. When a change wants a cluster run, propose edits to these, keeping
 their patterns -- never change them without asking.
@@ -247,7 +247,9 @@ All must pass before reporting a change as complete.
   suppression, k-ary AND/OR fusion, ITE / MUX3 detection.
 - `puura.{h,cpp}` — SharpSAT-td-derived simplification.
 - `autarky.cpp`, `backward.cpp`, `extend.cpp`, `minimize.cpp`,
-  `unate_def.cpp` — independent-set extraction passes.
+  `unate_def.cpp` — independent-set extraction passes. unate_def is off by
+  default (`--unatedef 1`): job 3098219 gained 1 without it, and the 2QBF
+  job 2862431 one verdict.
 - `metasolver.h`, `metasolver2.h`, `cachedsolver.h` — SAT-solver wrappers
   used by cegr.
 - `test_aig_rewrite.cpp`, `test_aig_to_cnf.cpp`, `test-synth.cpp` —
