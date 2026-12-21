@@ -364,6 +364,7 @@ void add_arjun_options() {
     myopt("--cmsmult", conf.cms_glob_mult,"Multiply timeouts in CMS by this. Default is -1, which means no change. Useful for debugging");
     myopt("--cmsabsbudget", conf.cms_abs_budget, "CMS: absolute intree/distill budgets instead of search-relative ones");
     myopt("--cmssweep", conf.cms_sweep, "CMS: SAT sweeping (occ-sweep)");
+    myopt("--cmsoracledump", conf.cms_oracle_dump, "CMS: write the CNF of every oracle-vivif/oracle-sparsify call to PREFIX-<n>-<token>.cnf, replayable with cryptominisat5 --oraclerun");
 
     program.add_argument("files").remaining().help("input file and output file");
 }
@@ -394,6 +395,7 @@ void set_config(ArjunNS::Arjun* arj) {
     arj->set_cms_glob_mult(conf.cms_glob_mult);
     arj->set_cms_abs_budget(conf.cms_abs_budget);
     arj->set_cms_sweep(conf.cms_sweep);
+    arj->set_cms_oracle_dump(conf.cms_oracle_dump);
     if (do_gates) {
       arj->set_or_gate_based(conf.or_gate_based);
       arj->set_ite_gate_based(conf.ite_gate_based);

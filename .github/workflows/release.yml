@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    env:
+      COMPILER_LAUNCHER: ${{ matrix.os != 'macos-15-intel' && 'ccache' || '' }}
 
     strategy:
       fail-fast: true
@@ -32,6 +34,17 @@ jobs:
           mingw-w64-x86_64-zlib
           mingw-w64-x86_64-pkgconf
           make
+
+    # libmpfr.a in mpfr 4.2.2-4 needs the GMP DLL, so it cannot be linked statically.
+    # Unpin once MSYS2 fixes it.
+    - name: Pin gmp and mpfr (Windows)
+      if: contains(matrix.os, 'windows')
+      shell: msys2 {0}
+      run: |
+        repo=https://repo.msys2.org/mingw/mingw64
+        pacman -U --noconfirm \
+        $repo/mingw-w64-x86_64-gmp-6.3.0-2-any.pkg.tar.zst \
+        $repo/mingw-w64-x86_64-mpfr-4.2.2-3-any.pkg.tar.zst
 
     - uses: actions/setup-python@v5
       if: "!contains(matrix.os, 'windows')"
@@ -66,8 +79,9 @@ jobs:
       if: contains(matrix.os, 'ubuntu')
       run: sudo apt-get update && sudo apt-get install -yq help2man libgmp-dev libmpfr-dev perl
 
+    # Homebrew has no Intel macOS bottles any more: installing ccache builds LLVM and Rust for hours
     - name: Setup ccache
-      if: "!contains(matrix.os, 'windows')"
+      if: "!contains(matrix.os, 'windows') && matrix.os != 'macos-15-intel'"
       uses: hendrikmuhs/ccache-action@v1
       with:
         key: release-${{ matrix.os }}-${{ matrix.build_type }}
@@ -86,7 +100,7 @@ jobs:
         cd cereal-1.3.2
         mkdir build
         cd build
-        cmake -DJUST_INSTALL_CEREAL=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+        cmake -DJUST_INSTALL_CEREAL=ON -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER ..
         make -j6
         sudo make install
         cd ..
@@ -98,7 +112,7 @@ jobs:
         tar xvf armadillo-14.0.2.tar.xz
         cd armadillo-14.0.2/
         mkdir build && cd build
-        cmake -DBUILD_SHARED_LIBS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+        cmake -DBUILD_SHARED_LIBS=OFF -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER ..
         make -j6
         sudo make install
         cd ../..
@@ -111,7 +125,7 @@ jobs:
         cd ensmallen-2.22.2
         mkdir build
         cd build
-        cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+        cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER ..
         cmake --build . --config ${{matrix.build_type}} -v
         sudo cmake --install . --config ${{matrix.build_type}} -v
         cd ../..
@@ -129,7 +143,7 @@ jobs:
         cd mlpack
         mkdir build
         cd build
-        cmake -DBUILD_SHARED_LIBS=ON -DBUILD_CLI_EXECUTABLES=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+        cmake -DBUILD_SHARED_LIBS=ON -DBUILD_CLI_EXECUTABLES=OFF -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER ..
         cmake --build . --config ${{matrix.build_type}} -v
         sudo make install
         cd ../..
@@ -147,8 +161,8 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
         -DBUILD_SHARED_LIBS=OFF \
         -DEXTRA_SYNTH=ON \
-        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER \
         -S ..
         cmake --build . --config ${{matrix.build_type}} -v
 

@@ -372,6 +372,11 @@ if(STATIC_BINARY)
     endif()
 endif()
 
+# MSYS2's gmp.h declares the DLL symbols unless told that we link libgmp.a
+if(WIN32 AND NOT BUILD_SHARED_LIBS)
+    add_compile_definitions(GMP_STATICLIB)
+endif()
+
 include(FetchContent)
 # FetchContent_Populate with declared details is deprecated in CMake 3.30+ (CMP0169).
 # We call it intentionally to clone-only without add_subdirectory, so silence the warning.
@@ -520,7 +525,7 @@ endfunction()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/GetGitSHA1.cmake")
 get_git_sha1(GIT_SHA1)
 message(STATUS "GIT hash found: ${GIT_SHA1}")
-set(ARJUN_FULL_VERSION "2.11.0")
+set(ARJUN_FULL_VERSION "2.12.0")
 
 string(REPLACE "." ";" ARJUN_FULL_VERSION_LIST ${ARJUN_FULL_VERSION})
 SetVersionNumber("PROJECT" ${ARJUN_FULL_VERSION_LIST})

@@ -2245,6 +2245,7 @@ public:
     void set_cms_glob_mult(double cms_glob_mult);
     void set_cms_abs_budget(int cms_abs_budget);
     void set_cms_sweep(int cms_sweep);
+    void set_cms_oracle_dump(std::string cms_oracle_dump);
     void set_extend_ccnr(int extend_ccnr);
     void set_seed(uint32_t seed);
 
@@ -2278,6 +2279,7 @@ public:
     [[nodiscard]] double get_cms_glob_mult() const;
     [[nodiscard]] int get_cms_abs_budget() const;
     [[nodiscard]] int get_cms_sweep() const;
+    [[nodiscard]] std::string get_cms_oracle_dump() const;
     [[nodiscard]] int get_extend_ccnr() const;
     [[nodiscard]] uint32_t get_seed() const;
 
