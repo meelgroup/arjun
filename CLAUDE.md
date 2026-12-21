@@ -315,3 +315,23 @@ Expected workflow:
 Default loop for a tricky bug: fuzz → delta-debug the failing CNF with
 `cnf_delta.py` → rebuild with `SLOW_DEBUG` (and `VERBOSE_DEBUG` if needed) →
 valgrind / gdb on the minimized CNF.
+
+## Releasing
+
+Release in dependency order: CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
+can only pin a release tag that exists, so each waits for the one before it to
+be tagged. Every release, of every one of them:
+- Pins: every dependency `CMakeLists.txt` fetches from GitHub points at its
+  newest release tag (`release/vX.Y.Z`), or at a commit SHA for repos that have
+  no releases. Never `master`/`main`: a release must build the same code forever.
+- Nix: `nix flake update <inputs>` (outside the sandbox), so `flake.lock` locks
+  the same releases as the pins. Commit `flake.lock`.
+- Bump the version (`CMakeLists.txt`, and `pyproject.toml` if there is one).
+- PR develop → master; wait for ALL CI (Intel macOS, Windows, ARM, wheels, Nix);
+  merge; annotated tag `release/vX.Y.Z` on the merge commit, message "<Name> X.Y.Z".
+  The tag builds the binaries (`release.yml`) and, where there is a Python
+  module, publishes wheels + sdist to PyPI (`python-wheels.yml`). Then replace
+  the generated release notes (`gh release edit TAG --notes-file ...`).
+- Here: `CMakeLists.txt` still fetches cryptominisat, sbva, treedecomp, ... at
+  `master`: pin them like ApproxMC's `declare_pinned_deps()` does. Flake inputs:
+  cryptominisat, cadiback, sbva, treedecomp.
