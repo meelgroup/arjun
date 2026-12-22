@@ -1718,8 +1718,12 @@ public:
     void start_with_clean_sampl_vars();
     void check_var(const uint32_t v) const;
     void check_clause(const std::vector<CMSat::Lit>& cl) const;
-    void add_xor_clause(const std::vector<uint32_t>&, bool) const { exit(EXIT_FAILURE); }
-    void add_xor_clause(const std::vector<CMSat::Lit>&, bool) const { exit(EXIT_FAILURE); }
+    void add_xor_clause(const std::vector<uint32_t>&, bool) const { no_xor_clauses(); }
+    void add_xor_clause(const std::vector<CMSat::Lit>&, bool) const { no_xor_clauses(); }
+    [[noreturn]] static void no_xor_clauses() {
+        std::cerr << "ERROR: XOR clauses ('x' lines) are not supported in the CNF" << std::endl;
+        exit(EXIT_FAILURE);
+    }
     // Normalize: sort+unique to drop duplicate literals; return false if the
     // clause is a tautology (x ∨ ¬x) and should be skipped.
     static bool normalize_clause(std::vector<CMSat::Lit>& cl) {
