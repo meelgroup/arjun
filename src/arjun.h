@@ -894,6 +894,10 @@ public:
             rational = true;
             mpz_class tail;
             if (!parse_int(tail, str, at, line_no)) return false;
+            if (tail == 0) {
+                std::cerr << "PARSE ERROR! Division by zero in the weight At line " << line_no << std::endl;
+                return false;
+            }
             val = mpq_class(head)/mpq_class(tail);
         } else {
             val = head;

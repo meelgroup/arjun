@@ -1,0 +1,9 @@
+c Weights that are not numbers are refused, a division by zero too
+c RUN: printf 'p cnf 2 1\nc p weight 1 1/0 0\n1 2 0\n' > %t.zero
+c RUN: %expect_exit 1 %arjun --mode 1 %t.zero > %t.log 2>&1
+c RUN: grep -q "^PARSE ERROR! Division by zero in the weight At line 2$" %t.log
+c RUN: printf 'p cnf 2 1\nc p weight 1 0.x 0\n1 2 0\n' > %t.word
+c RUN: %expect_exit 1 %arjun --mode 1 %t.word > %t.log 2>&1
+c RUN: grep -q "^PARSE ERROR! Unexpected .*'x.* At line 2 we expected a number$" %t.log
+p cnf 1 1
+1 0
