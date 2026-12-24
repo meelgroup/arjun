@@ -810,6 +810,7 @@ void do_certify() {
         auto sc = simp_conf;
         sc.keep_empty_sampl = true;
         for (int i = 0; i < do_puura; i++) cnf = arjun->standalone_get_simplified_cnf(cnf, sc);
+        if (etof_conf.do_autarky) arjun->standalone_autarky(cnf);
     }
     std::string err;
     if (!arjun->standalone_certify(cnf, input.in_file, !sat, certify_file, err)) {

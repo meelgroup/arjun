@@ -300,6 +300,7 @@ public:
     string err;
     Arjun::Certified r;
     uint32_t num_vars;
+    bool has_fixed = false;
 
 private:
     struct Def { int lit = 0; const aig_lit* aig = nullptr; };
@@ -348,8 +349,24 @@ void Output::add_classes() {
     }
 
     vector<int> rep(cnf.nVars(), 0);
+    // Autarky leaves its variables in the CNF, with a unit. F does not imply it, so it is only a definition
+    vector<Lit> fixed(cnf.nVars(), CMSat::lit_Undef);
     r.classes.resize(cnf.nVars());
     for (auto& [nv, c] : classes) {
+        const auto of = std::find_if(c.begin(), c.end(), [&](const Lit l) {
+            const auto& d = cnf.get_def(l.var());
+            return d != nullptr && d->type == AIGT::t_const && !proj.count(l.var()); });
+        if (of != c.end()) {
+            has_fixed = true;
+            const Lit first = *of;
+            fixed[nv] = Lit(nv, first.sign() != cnf.get_def(first.var()).neg);
+            for (const auto& l : c) {
+                if (proj.count(l.var())) { err = "projection variable " + std::to_string(l.var() + 1) + " was set by autarky"; return; }
+                if (l == first) defs[l.var()].aig = &cnf.get_def(l.var());
+                else defs[l.var()].lit = (l.sign() != first.sign()) ? -(int)first.var() - 1 : (int)first.var() + 1;
+            }
+            continue;
+        }
         std::sort(c.begin(), c.end(), [&](const Lit a, const Lit b) {
             const bool pa = proj.count(a.var()), pb = proj.count(b.var());
             return pa != pb ? pa : a < b; });
@@ -365,8 +382,10 @@ void Output::add_classes() {
         }
     }
     for (const auto& cl : cnf.get_clauses()) {
+        if (std::any_of(cl.begin(), cl.end(), [&](const Lit l) { return fixed[l.var()] == l; })) continue;
         vector<int> c;
         for (const auto& l : cl) {
+            if (fixed[l.var()] != CMSat::lit_Undef) continue;
             release_assert(rep[l.var()] != 0);
             c.push_back(l.sign() ? -rep[l.var()] : rep[l.var()]);
         }
@@ -456,6 +475,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
     if (!output.ok()) { err = output.err; return false; }
+    if (certified && output.has_fixed) { err = "autarky, whose variables are still in the CNF"; return false; }
     std::ofstream f(fname, std::ios::binary);
     string out = "arjun 1\n";
     auto flush = [&] { f.write(out.data(), out.size()); out.clear(); };

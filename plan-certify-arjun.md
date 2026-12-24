@@ -119,7 +119,11 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      the count of the input and the definitions. Works: `standalone_certify()` gives Ganak the output, the equivalent
      variables and the definitions as they are in the proof, Ganak's proof uses them, and `compiled` in Lean combines the two.
      4,727 fuzzer tests passed. Left: Ganak's side is on a branch of its own, to merge once its certificates have settled.
-2. `[todo]` Autarky (witness) and extension (Padoa) with `--compile`.
+2. `[wip]` Autarky and extension with `--compile`.
+   - `[done]` Autarky, `arjun --certify --autarky 1`. No witness rule needed: it sets no variable of X, and F still implies the
+     clauses that it does not satisfy. Its values are definitions y = constant. Fuzzed: 456 proofs with autarkies.
+   - `[todo]` The same through Ganak: the variables are still in the CNF there, `standalone_certify()` refuses it.
+   - `[todo]` Extension (Padoa): changes only what Ganak branches on, so it belongs to the circuit's proof.
 3. `[todo]` Normal counting: minimize and empties, then SBVA and cover-drop.
 4. `[todo]` Proof logging, where proving again is too slow:
    - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
