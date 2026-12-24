@@ -141,9 +141,9 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[todo]` SBVA and cover-drop.
 4. `[wip]` Proof logging: each pass writes why its step is right, searching for it again is only the fallback. No cost when off.
    - `[done]` CMS writes the chain of each clause that it adds: XLRUP, with weakened and restored clauses.
-   - `[todo]` Why a clause may be removed, for the backward direction. CMS writes the deletion, not the reason: the clause that
-     subsumes it, or the chain from those that stay. Read from the end, the log then gives back the clauses of the input.
-     The reason must not depend on the removed clause, also not through a learnt one.
+   - `[done]` Why a clause may be removed, for the backward direction: `set_xlrup_del_reasons()` of CMS, `--xlrup 3`. A deletion has
+     the IDs that imply the clause, and says if it was redundant, weakened, or the equivalence of a replaced variable. Read
+     from the end, the log gives back the input, starting from the output, the weakened clauses and the equivalences.
    - `[todo]` Variable elimination: the clauses of y follow from its definition and the resolvents. The AIG is rewritten later:
      log that, or prove the old and the new function equal.
    - `[todo]` Oracle: clause IDs, and the chain of each learnt clause, unit and conflict. Vivification then has the chain of the
