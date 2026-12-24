@@ -53,7 +53,7 @@ struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
 
     explicit CadicalProver(ImpliedProver& _p) : p(_p) {
         for (const char* o : {"elim", "fastelim", "block", "cover", "condition", "factor", "lucky", "luckyassumptions",
-                "inprobing", "congruence", "sweep"}) solver.set(o, 0);
+                "inprobing", "congruence", "sweep", "walk", "warmup"}) solver.set(o, 0);
         solver.connect_proof_tracer(this, true);
     }
     ~CadicalProver() override { solver.disconnect_proof_tracer(this); }

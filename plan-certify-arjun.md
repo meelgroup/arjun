@@ -139,10 +139,19 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      others do not get through Arjun's own passes in that time. Still slow: `mc2024_track1_124`, where minimization drops
      193k variables, and the backward direction of `mc2024_track3_092` and `mc2024_track3_152`.
    - `[todo]` SBVA and cover-drop.
-4. `[todo]` Proof logging, where proving again is too slow:
+4. `[wip]` Proof logging: each pass writes why its step is right, searching for it again is only the fallback. No cost when off.
+   - `[done]` CMS writes the chain of each clause that it adds: XLRUP, with weakened and restored clauses.
+   - `[todo]` Why a clause may be removed, for the backward direction. CMS writes the deletion, not the reason: the clause that
+     subsumes it, or the chain from those that stay. Read from the end, the log then gives back the clauses of the input.
+     The reason must not depend on the removed clause, also not through a learnt one.
+   - `[todo]` Variable elimination: the clauses of y follow from its definition and the resolvents. The AIG is rewritten later:
+     log that, or prove the old and the new function equal.
+   - `[todo]` Oracle: clause IDs, and the chain of each learnt clause, unit and conflict. Vivification then has the chain of the
+     shorter clause, sparsification that of the removed one. Until then CMS asserts that proofs are off in both.
    - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
-   - `[todo]` CMS, then the oracle's vivification.
+   - `[todo]` Arjun: read that log in `certify.cpp` instead of proving again. The fallback only looks at the definitions below
+     the clause: a query now has 4 conflicts but 50,000 propagations, through all of them.
 5. `[todo]` Weights.
 6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
    - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
