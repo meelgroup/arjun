@@ -159,9 +159,12 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      copied from there. For a removed clause with a long chain, first see if it follows by propagation from what is there already:
      750 such chains were most of the proof of `g24_021`. `mc2024_track3_092` 22.1 MB -> 14.8 MB, `mc2024_track3_152` 21.2 -> 15.5,
      `g24_021` 5.7 -> 1.3.
-   - `[todo]` CadiBack: only for the forward direction, the backward one does not need it. Units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
-     its activation variables must not leave it.
-   - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CMS first.
+   - `[done]` CadiBack hands over every step of CaDiCaL, CMS puts them in its log as `l` lines. Each unit, binary and equivalence of
+     the backbone has its ID.
+   - `[todo]` Arjun reads the log for the forward direction, too: derive a clause of the output from its IDs, and those from theirs.
+     Now it proves them again. With many backbone literals (random 3-SAT, 300-550 variables) that takes 2-4 times as long as CadiBack.
+   - `[todo]` The same for what oracle-vivif derives: the last clauses in the log that have no IDs.
+   - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CadiBack, then CMS first.
 
 | Input clauses, backward | Before | Cases of the definitions, no log | With the log |
 |---|---|---|---|
