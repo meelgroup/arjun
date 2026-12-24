@@ -70,8 +70,8 @@ struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
     }
     void conclude_unsat(CaDiCaL::ConclusionType, const vector<int64_t>& ids) override { conclusion = ids; }
 
-    // The IDs in our proof of clauses that show cl, none if it does not follow
-    vector<uint64_t> prove(const vector<int>& cl) {
+    // The IDs in our proof of clauses that show cl, none if it does not follow, or, with unknown set, at the limit
+    vector<uint64_t> prove(const vector<int>& cl, const int max_confl, bool& unknown) {
         for (; num_given < p.cls.size(); num_given++) {
             const auto& c = p.cls[num_given];
             given_id = c.id;
@@ -80,7 +80,10 @@ struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
         }
         for (const auto& l : cl) solver.assume(-l);
         conclusion.clear();
-        if (solver.solve() != 20) return {};
+        if (max_confl >= 0) solver.limit("conflicts", max_confl);
+        const int ret_solve = solver.solve();
+        unknown = ret_solve == 0;
+        if (ret_solve != 20) return {};
         solver.conclude();
         vector<uint64_t> ret;
         for (const auto& id : conclusion) ret.push_back(write(id));
@@ -252,7 +255,8 @@ vector<uint64_t> ImpliedProver::hints_of(const uint32_t confl, const vector<int>
     return hints;
 }
 
-uint64_t ImpliedProver::prove(vector<int> cl) {
+uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown) {
+    unknown = false;
     // the given clauses are only attached here, as this can write steps, whose IDs come after theirs
     for (const auto& [c, id] : given) attach(c, id);
     given.clear();
@@ -274,8 +278,9 @@ uint64_t ImpliedProver::prove(vector<int> cl) {
     }
     if (!hints.empty()) stats.propagated++;
     else {
+        if (max_confl == 0) { unknown = true; return 0; }
         if (!cadical) cadical = std::make_unique<CadicalProver>(*this);
-        hints = cadical->prove(cl);
+        hints = cadical->prove(cl, max_confl, unknown);
         if (hints.empty()) return 0;
         stats.solved++;
     }
@@ -300,7 +305,6 @@ public:
     string err;
     Arjun::Certified r;
     uint32_t num_vars;
-    bool has_fixed = false;
 
 private:
     struct Def { int lit = 0; const aig_lit* aig = nullptr; };
@@ -357,7 +361,6 @@ void Output::add_classes() {
             const auto& d = cnf.get_def(l.var());
             return d != nullptr && d->type == AIGT::t_const && !proj.count(l.var()); });
         if (of != c.end()) {
-            has_fixed = true;
             const Lit first = *of;
             fixed[nv] = Lit(nv, first.sign() != cnf.get_def(first.var()).neg);
             for (const auto& l : c) {
@@ -382,13 +385,14 @@ void Output::add_classes() {
         }
     }
     for (const auto& cl : cnf.get_clauses()) {
-        if (std::any_of(cl.begin(), cl.end(), [&](const Lit l) { return fixed[l.var()] == l; })) continue;
+        if (std::any_of(cl.begin(), cl.end(), [&](const Lit l) { return fixed[l.var()] == l; })) { r.places.push_back(Arjun::Certified::gone); continue; }
         vector<int> c;
         for (const auto& l : cl) {
             if (fixed[l.var()] != CMSat::lit_Undef) continue;
             release_assert(rep[l.var()] != 0);
             c.push_back(l.sign() ? -rep[l.var()] : rep[l.var()]);
         }
+        r.places.push_back(r.cls.size());
         r.cls.push_back(std::move(c));
     }
 }
@@ -475,7 +479,6 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
     if (!output.ok()) { err = output.err; return false; }
-    if (certified && output.has_fixed) { err = "autarky, whose variables are still in the CNF"; return false; }
     std::ofstream f(fname, std::ios::binary);
     string out = "arjun 1\n";
     auto flush = [&] { f.write(out.data(), out.size()); out.clear(); };
@@ -493,16 +496,29 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cls[a].size() < cls[b].size(); });
         }
         vector<uint64_t> ids(cls.size(), 0);
-        for (const auto& i : order) {
+        std::erase_if(order, [&](const uint32_t i) {
             const auto& cl = cls[i];
-            if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
-            ids[i] = p.prove(cl);
-            if (!ids[i]) {
-                err = string(what) + " does not follow:";
-                for (const auto& l : cl) err += " " + std::to_string(l);
-                return vector<uint64_t>();
+            return std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); });
+        });
+        // Those that are hard now can be easy once others are there
+        for (int max_confl = 0; !order.empty();) {
+            const size_t before = order.size();
+            vector<uint32_t> left;
+            for (const auto& i : order) {
+                bool unknown;
+                ids[i] = p.prove(cls[i], max_confl, unknown);
+                if (unknown) left.push_back(i);
+                else if (!ids[i]) {
+                    err = string(what) + " does not follow:";
+                    for (const auto& l : cls[i]) err += " " + std::to_string(l);
+                    return vector<uint64_t>();
+                }
+                if (out.size() > (1U << 20)) flush();
             }
-            if (out.size() > (1U << 20)) flush();
+            order = std::move(left);
+            verb_print(2, "[certify] " << what << " max confl: " << max_confl << " left: " << order.size() << "/" << before
+                << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+            if (order.size() > before / 10 * 9) max_confl = max_confl == 0 ? 10 : max_confl < 0 || max_confl > 100000 ? -1 : max_confl * 10;
         }
         const auto& s = p.get_stats();
         verb_print(1, "[certify] " << what << " there: " << s.given << " by propagation: " << s.propagated
@@ -635,7 +651,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         if (!err.empty()) return false;
         put_ids('i', ids);
     }
-    if (change && !unsat) {
+    if (!unsat) {
         const auto indep = to_set(cnf.get_orig_sampl_vars());
         auto ext = indep;
         for (const auto& v : cnf.get_opt_sampl_vars())

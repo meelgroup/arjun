@@ -119,22 +119,25 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      the count of the input and the definitions. Works: `standalone_certify()` gives Ganak the output, the equivalent
      variables and the definitions as they are in the proof, Ganak's proof uses them, and `compiled` in Lean combines the two.
      4,727 fuzzer tests passed. Left: Ganak's side is on a branch of its own, to merge once its certificates have settled.
-2. `[wip]` Autarky with `--compile`.
+2. `[done]` Autarky with `--compile`.
    - `[done]` Autarky, `arjun --certify --autarky 1`. No witness rule needed: it sets no variable of X, and F still implies the
      clauses that it does not satisfy. Its values are definitions y = constant. Fuzzed: 456 proofs with autarkies.
-   - `[todo]` When Ganak calls it: `ganak --compile --certify` skips autarky and extension, `standalone_certify()` refuses the
-     variables that autarky leaves in the CNF.
+   - `[done]` In `ganak --compile --certify`: `standalone_certify()` says which clauses are satisfied, Ganak leaves them out.
 3. `[wip]` Minimization, free variables and extension of the independent support, for counting and for circuits.
    - `[done]` `arjun --certify`. One rule for a new projection, smaller or larger, with one refutation per variable over two
      copies of the CNF, and one for free variables. All variables are shown from the smaller set at once, so no order is
      needed. In Lean: `Certified.count`. `--backward 0` and `--extend 0` switch them off.
-   - `[todo]` Through Ganak, its count.
-   - `[todo]` Through Ganak, `--compile`: it does not minimize there now. The dropped variables are functions of the others, and
-     the proof has their definitions already. A free variable needs both values in the circuit, x or not x, with its
-     equivalent variables defined by it, where the proof now has a constant and a factor of 2. `compiled` in Lean has to
-     take changes of the projection.
-   - `[wip]` Speed: of 19 competition CNFs 11 are certified in 50 s, 7 do not get through Arjun's own passes in that time.
-     `mc2024_track1_140` takes 2.6 s without minimization and extension, and over 55 s with them, all of it for the proof.
+   - `[done]` Extension in `ganak --compile --certify`. The ORs of the circuit are checked on the extended projection, that no
+     model is missing on the original one, and the extension's proof joins the two: `checkExt_ok` in Lean. So Ganak's proof did
+     not have to change.
+   - `[todo]` When Ganak calls it to count.
+   - `[todo]` Minimization with `ganak --compile`: it does not minimize, as it promises that each variable of the projection is in
+     the circuit, for conditioning and weights. To decide. The dropped variables would only have definitions, which the proof
+     has already. A free variable needs both values in the circuit, where the proof now has a constant and a factor of 2.
+   - `[wip]` Speed. The proofs are made in rounds, first by propagation, then with more and more conflicts, as many are easy once
+     others are there: `mc2024_track1_140` went from over 50 s to 0.4 s. Of 19 competition CNFs 12 are certified in 50 s, the
+     others do not get through Arjun's own passes in that time. Still slow: `mc2024_track1_124`, where minimization drops
+     193k variables, and the backward direction of `mc2024_track3_092` and `mc2024_track3_152`.
    - `[todo]` SBVA and cover-drop.
 4. `[todo]` Proof logging, where proving again is too slow:
    - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with

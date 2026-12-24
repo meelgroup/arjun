@@ -46,8 +46,9 @@ public:
 
     // It gets the next ID
     void add_given(std::vector<int> cl);
-    // ID of the clause, 0 if it does not follow
-    uint64_t prove(std::vector<int> cl);
+    // ID of the clause, 0 if it does not follow, or, with unknown set, if it needs more than max_confl conflicts.
+    // max_confl 0: only propagation, < 0: no limit
+    uint64_t prove(std::vector<int> cl, int max_confl, bool& unknown);
 
     struct Stats { uint64_t given = 0, propagated = 0, solved = 0; };
     [[nodiscard]] const Stats& get_stats() const { return stats; }
