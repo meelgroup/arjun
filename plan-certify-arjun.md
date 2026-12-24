@@ -144,14 +144,19 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[done]` Why a clause may be removed, for the backward direction: `set_xlrup_del_reasons()` of CMS, `--xlrup 3`. A deletion has
      the IDs that imply the clause, and says if it was redundant, weakened, or the equivalence of a replaced variable. Read
      from the end, the log gives back the input, starting from the output, the weakened clauses and the equivalences.
+     No search is needed to read it: each removed clause has all its IDs, in the order of LRAT, though some can be useless.
    - `[todo]` Variable elimination: the clauses of y follow from its definition and the resolvents. The AIG is rewritten later:
      log that, or prove the old and the new function equal.
    - `[todo]` Oracle: clause IDs, and the chain of each learnt clause, unit and conflict. Vivification then has the chain of the
      shorter clause, sparsification that of the removed one. Until then CMS asserts that proofs are off in both.
    - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
-   - `[todo]` Arjun: read that log in `certify.cpp` instead of proving again. The fallback only looks at the definitions below
-     the clause: a query now has 4 conflicts but 50,000 propagations, through all of them.
+   - `[wip]` Arjun: read that log in `certify.cpp` instead of proving again. Logs can be huge, so nothing keeps them in memory:
+     - Binary, streamed to a file next to the proof. Not in `/tmp`, which is often in memory.
+     - Forward pass over the mapped file: which clauses the input needs, a few bytes for each ID.
+     - Then only those, from the end: replay the IDs, drop the useless ones, write the LRAT step.
+     - Arjun gives the redundant clauses of the CNF to CMS, which refuses them with proofs on: leave them out.
+     - The fallback only looks at the definitions below the clause: a query now has 4 conflicts but 50,000 propagations, through all of them.
 5. `[todo]` Weights.
 6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
    - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
