@@ -86,6 +86,10 @@ public:
     uint64_t replay(std::vector<int> cl, const std::vector<Hint>& hints);
     [[nodiscard]] uint64_t find(std::vector<int> cl); // 0 if it is not there
 
+    struct ClauseHash { size_t operator()(const std::vector<int>& cl) const; };
+    template<class T> using ClauseMap = std::unordered_map<std::vector<int>, T, ClauseHash>;
+    static bool normalize(std::vector<int>& cl); // false: always true
+
     struct Stats { uint64_t given = 0, propagated = 0, solved = 0, replayed = 0, split = 0, near = 0; };
     [[nodiscard]] const Stats& get_stats() const { return stats; }
 
@@ -93,14 +97,12 @@ private:
     friend struct CadicalProver;
     struct Cl { size_t start; uint32_t size; uint64_t id; };
     struct Watch { uint32_t cl; int blocker; };
-    struct ClauseHash { size_t operator()(const std::vector<int>& cl) const; };
     struct Gate { int a = 0, b = 0; uint32_t order = 0; };
     struct Given { std::vector<int> cl; uint64_t id; int gate; };
     static constexpr uint32_t no_reason = UINT32_MAX;
 
     static size_t idx(const int l) { return 2 * (size_t)std::abs(l) + (l < 0); }
     [[nodiscard]] int val(const int l) const { return l > 0 ? vals[l] : -vals[-l]; }
-    static bool normalize(std::vector<int>& cl); // false: always true
     void attach(const std::vector<int>& cl, uint64_t id, int gate = 0);
     void enqueue(int l, uint32_t reason);
     uint32_t propagate(); // the false clause, or no_reason
@@ -136,7 +138,7 @@ private:
     std::vector<char> seen;
     std::vector<int> trail;
     size_t qhead = 0;
-    std::unordered_map<std::vector<int>, uint64_t, ClauseHash> have;
+    ClauseMap<uint64_t> have;
     std::vector<Given> given;
     std::unique_ptr<CadicalProver> cadical, cadical_no_defs;
 };

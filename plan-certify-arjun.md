@@ -161,9 +161,11 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      `g24_021` 5.7 -> 1.3.
    - `[done]` CadiBack hands over every step of CaDiCaL, CMS puts them in its log as `l` lines. Each unit, binary and equivalence of
      the backbone has its ID.
-   - `[todo]` Arjun reads the log for the forward direction, too: derive a clause of the output from its IDs, and those from theirs.
-     Now it proves them again. With many backbone literals (random 3-SAT, 300-550 variables) that takes 2-4 times as long as CadiBack.
-   - `[todo]` The same for what oracle-vivif derives: the last clauses in the log that have no IDs.
+   - `[done]` What oracle-vivif derives has its IDs, too: nothing in the log is without a reason now (900 random CNFs, all passes).
+   - `[done]` Arjun reads the log for the forward direction, too. It marks what the hard clauses of the output need, from the end of
+     the last log to the input, then replays that. Of 12 random 3-SAT CNFs with 275-550 variables, 11 finish and need no search
+     now, before it was up to 338 clauses. Those with many backbone literals: 0.1-0.5 s to prove the output instead of 0.5-2.3 s.
+     The hardest one: 1.8 s instead of 2 s. The last CNF is still in Puura after 76 s.
    - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CadiBack, then CMS first.
 
 | Input clauses, backward | Before | Cases of the definitions, no log | With the log |

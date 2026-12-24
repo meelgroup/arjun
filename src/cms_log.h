@@ -73,9 +73,12 @@ public:
     [[nodiscard]] size_t num_deletions() const { return deletion_at.size(); }
     void get_deletion(size_t i, Deletion& del) const;
     void get_clause(uint32_t id, std::vector<int>& cl) const;
-    // Something that Oracle learnt. It is only there because others need it
-    [[nodiscard]] bool is_lemma(const uint32_t id) const { return clause_at.at(id) & 1; }
-    void get_lemma(uint32_t id, std::vector<uint32_t>& implied_by) const;
+    enum Kind : uint8_t { derived, lemma, input };
+    [[nodiscard]] bool has(const uint32_t id) const { return id < clause_at.size() && clause_at[id]; }
+    [[nodiscard]] Kind kind(const uint32_t id) const { return Kind(clause_at.at(id) & 3); }
+    // Something that Oracle or CadiBack learnt. It is only there because others need it
+    [[nodiscard]] bool is_lemma(const uint32_t id) const { return kind(id) == lemma; }
+    void get_reason(uint32_t id, std::vector<uint32_t>& implied_by) const; // none for an input
 
 private:
     [[nodiscard]] uint64_t number(size_t& at) const { return file.number(at); }
@@ -85,7 +88,7 @@ private:
     const std::vector<int>& orig;
     MappedFile file;
     bool good = false;
-    std::vector<uint64_t> clause_at; // twice the place of the literals, plus 1 if it is a lemma
+    std::vector<uint64_t> clause_at; // 4 times the place of the literals, plus the kind
     std::vector<uint64_t> deletion_at;
 };
 

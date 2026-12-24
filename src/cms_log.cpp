@@ -104,7 +104,7 @@ void CmsLog::index() {
         if (is_clause) {
             if (id > INT32_MAX) return;
             if (id >= clause_at.size()) clause_at.resize(id + 1, 0);
-            clause_at[id] = 2 * at + (kind == 'l');
+            clause_at[id] = 4 * at + (kind == 'l' ? lemma : kind == 'o' ? input : derived);
         }
         skip_list(at);
         if (kind == 'o') continue;
@@ -125,16 +125,17 @@ void CmsLog::get_deletion(const size_t i, Deletion& del) const {
 
 void CmsLog::get_clause(const uint32_t id, vector<int>& cl) const {
     cl.clear();
-    size_t at = clause_at.at(id) / 2;
+    size_t at = clause_at.at(id) / 4;
     while (const uint64_t n = number(at)) {
         const int l = orig.at(n / 2 - 1);
         cl.push_back(n % 2 ? -l : l);
     }
 }
 
-void CmsLog::get_lemma(const uint32_t id, vector<uint32_t>& implied_by) const {
+void CmsLog::get_reason(const uint32_t id, vector<uint32_t>& implied_by) const {
     implied_by.clear();
-    size_t at = clause_at.at(id) / 2;
+    if (kind(id) == input) return;
+    size_t at = clause_at.at(id) / 4;
     skip_list(at);
     while (const uint64_t n = number(at)) implied_by.push_back(n / 2);
 }

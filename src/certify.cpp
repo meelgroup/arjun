@@ -34,8 +34,10 @@
 #include <functional>
 #include <iomanip>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tracer.hpp>
+#include <utility>
 
 using namespace ArjunInt;
 using namespace ArjunNS;
@@ -712,7 +714,7 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
             const uint32_t id = todo.back();
             if (tried[id]) { todo.pop_back(); continue; }
             const size_t before = todo.size();
-            log.get_lemma(id, lemma_ids);
+            log.get_reason(id, lemma_ids);
             push(lemma_ids);
             if (todo.size() > before) continue;
             todo.pop_back();
@@ -749,6 +751,70 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
         << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
 }
 
+// Derives goals as CMS did, from the input clauses: only what they need. rep: of the variables that are equal, the one in the
+// output. CMS can have another one in its clauses
+static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& log_files, const vector<vector<int>>& goals,
+        const vector<int>& rep, const Config& conf) {
+    const double start = cpuTime();
+    ImpliedProver::ClauseMap<uint32_t> want; // the last ID that has it
+    auto add_goal = [&](vector<int> c) { if (ImpliedProver::normalize(c)) want.emplace(std::move(c), 0); };
+    for (const auto& c : goals) add_goal(c);
+
+    vector<std::unique_ptr<CmsLog>> logs(log_files.size());
+    vector<vector<uint32_t>> need(log_files.size()); // from the last
+    vector<int> cl;
+    vector<uint32_t> ids;
+    for (size_t k = logs.size(); k-- > 0 && !want.empty();) {
+        logs[k] = std::make_unique<CmsLog>(log_files[k]);
+        const auto& log = *logs[k];
+        if (!log.ok()) continue;
+        vector<char> needed(log.num_ids(), 0);
+        for (uint32_t id = 0; id < log.num_ids(); id++) if (log.has(id) && !log.is_lemma(id)) {
+            log.get_clause(id, cl);
+            for (int i = 0; i < 2; i++) {
+                if (ImpliedProver::normalize(cl)) if (const auto it = want.find(cl); it != want.end()) it->second = id;
+                for (auto& l : cl) l = l > 0 ? rep[l] : -rep[-l];
+            }
+        }
+        std::erase_if(want, [&](const auto& w) { if (w.second) needed[w.second] = 1; return w.second != 0; });
+        for (uint32_t id = log.num_ids(); id-- > 0;) if (needed[id]) {
+            log.get_clause(id, cl);
+            if (p.find(cl)) continue;
+            need[k].push_back(id);
+            if (log.kind(id) == CmsLog::input) { add_goal(cl); continue; }
+            log.get_reason(id, ids);
+            for (const auto& h : ids) if (h < id && log.has(h)) needed[h] = 1;
+        }
+    }
+
+    uint64_t num = 0, no_reason = 0, bad_reason = 0, searched = 0, left = 0;
+    vector<vector<int>> cls;
+    vector<ImpliedProver::Hint> hints;
+    for (size_t k = 0; k < logs.size(); k++) for (auto it = need[k].rbegin(); it != need[k].rend(); ++it) {
+        const auto& log = *logs[k];
+        num++;
+        log.get_clause(*it, cl);
+        log.get_reason(*it, ids);
+        if (cls.size() < ids.size()) cls.resize(ids.size());
+        hints.clear();
+        for (const auto& h : ids) if (log.has(h)) {
+            auto& hint = cls[hints.size()];
+            log.get_clause(h, hint);
+            if (const uint64_t id = p.find(hint)) hints.push_back({&hint, id});
+        }
+        if (!hints.empty() && p.replay(cl, hints)) continue;
+        if (log.kind(*it) != CmsLog::input) (ids.empty() ? no_reason : bad_reason)++;
+        if (!ImpliedProver::normalize(cl)) continue;
+        bool unknown;
+        if (p.prove(cl, 0, unknown)) continue;
+        searched++;
+        if (!p.prove(cl, 1000, unknown)) left++;
+    }
+    verb_print(1, "[certify] from the logs: " << num << " for " << goals.size() << " clauses, not there: " << want.size()
+        << " no reason: " << no_reason << " not by its reason: " << bad_reason << " searched: " << searched << " left: " << left
+        << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+}
+
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
         const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change) {
     struct RemoveLogs {
@@ -771,7 +837,8 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     }
 
     // the short ones first, they help with the others
-    auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what, vector<uint32_t> order = {}) {
+    auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what, vector<uint32_t> order = {},
+            std::function<void(const vector<uint32_t>&)> help = {}) {
         if (order.empty()) {
             for (uint32_t i = 0; i < cls.size(); i++) order.push_back(i);
             std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cls[a].size() < cls[b].size(); });
@@ -798,6 +865,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             order = std::move(left);
             verb_print(2, "[certify] " << what << " max confl: " << max_confl << " left: " << order.size() << "/" << before
                 << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+            if (help && !order.empty()) { std::exchange(help, {})(order); continue; }
             if (order.size() > before / 10 * 9) max_confl = max_confl == 0 ? 10 : max_confl < 0 || max_confl > 100000 ? -1 : max_confl * 10;
         }
         const auto& s = p.get_stats();
@@ -919,7 +987,16 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     {
         ImpliedProver p(steps, cnf.get_orig_num_vars());
         for (const auto& cl : in) p.add_given(cl);
-        const auto ids = prove_all(p, output.r.cls, "clause of the output");
+        auto help = [&](const vector<uint32_t>& hard) {
+            if (!conf.certify_logs || conf.certify_logs->logs.empty()) return;
+            vector<int> rep(nv + 1);
+            std::iota(rep.begin(), rep.end(), 0);
+            for (const auto& c : output.r.classes) for (const auto& l : c) rep[std::abs(l)] = l > 0 ? c[0] : -c[0];
+            vector<vector<int>> goals;
+            for (const auto& i : hard) goals.push_back(output.r.cls[i]);
+            derive_from_logs(p, conf.certify_logs->logs, goals, rep, conf);
+        };
+        const auto ids = prove_all(p, output.r.cls, "clause of the output", {}, help);
         if (!err.empty()) return false;
         if (!put_ids('o', ids)) return false;
     }
