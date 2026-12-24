@@ -36,6 +36,7 @@
 #include "config.h"
 #include "backward.h"
 #include "cover_synth.h"
+#include "certify.h"
 #include "cover_drop.h"
 #include "minimize.h"
 #include "GitSHA1.h"
@@ -177,6 +178,11 @@ DLL_PUBLIC int64_t Arjun::standalone_cover_drop(SimplifiedCNF& cnf, const ElimTo
     }
     CoverDrop cover(arjdata->conf, cnf, univ, etof_conf, gate_def);
     return cover.run();
+}
+
+DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
+        const bool unsat, const std::string& fname, std::string& err) {
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err);
 }
 
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {

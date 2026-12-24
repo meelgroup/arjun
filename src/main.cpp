@@ -58,6 +58,7 @@ ArjunInt::Config conf;
 std::unique_ptr<ArjunNS::Arjun> arjun;
 string input_file;
 string output_file;
+string certify_file;
 
 ArjunNS::SimpConf simp_conf;
 ArjunNS::Arjun::ElimToFileConf etof_conf;
@@ -171,6 +172,8 @@ void add_arjun_options() {
     myopt("--prebackbone", do_pre_backbone,"Perform backbone before other things");
     myopt("--seed", conf.seed, "Random seed");
     myopt("--mpfrprec", mpfr_precision, "MPFR precision in bits");
+
+    myopt("--certify", certify_file, "Simplify as for ganak --compile, and write a proof of it to this file, see spec-certify.md");
 
     // synth main
     myflag("--synth", synthesis, "Run synthesis");
@@ -486,15 +489,18 @@ void check_2qbf_univ_clause(const ArjunNS::SimplifiedCNF& cnf) {
     }
 }
 
-void check_cnf_sat(const ArjunNS::SimplifiedCNF& cnf) {
+bool is_sat(const ArjunNS::SimplifiedCNF& cnf) {
     CMSat::SATSolver solver;
     solver.set_verbosity(0);
     solver.set_find_xors(false);
     solver.new_vars(cnf.nVars());
     for(const auto& cl: cnf.get_clauses()) solver.add_clause(cl);
     for(const auto& cl: cnf.get_red_clauses()) solver.add_red_clause(cl);
-    CMSat::lbool ret = solver.solve();
-    if (ret == CMSat::l_False) {
+    return solver.solve() != CMSat::l_False;
+}
+
+void check_cnf_sat(const ArjunNS::SimplifiedCNF& cnf) {
+    if (!is_sat(cnf)) {
         if (qbf2) qbf2_result(cnf, false);
         cout << "c o [arjun] Input CNF is UNSAT!" << endl;
         exit(EXIT_FAILURE);
@@ -777,6 +783,42 @@ void do_synth_2qbf() {
     }
 }
 
+// Proofs number the clauses by their place in the file, add_clause() drops some
+struct CertifiedCNF : ArjunNS::SimplifiedCNF {
+    using SimplifiedCNF::SimplifiedCNF;
+    vector<vector<CMSat::Lit>> in_file;
+    void add_clause(const vector<CMSat::Lit>& cl) {
+        in_file.push_back(cl);
+        SimplifiedCNF::add_clause(cl);
+    }
+};
+
+// The simplification of ganak --compile, with a proof
+void do_certify() {
+    CertifiedCNF input(fg);
+    input.set_need_aig();
+    read_in_a_file(input_file, &input, etof_conf.all_indep, fg);
+    if (input.get_weighted() || input.get_num_no_touch()) {
+        cout << "ERROR: --certify does not take weights or 'c p no-touch'" << endl;
+        exit(EXIT_FAILURE);
+    }
+    ArjunNS::SimplifiedCNF cnf = input;
+    cnf.set_orig_clauses(cnf.get_clauses());
+    cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
+    const bool sat = is_sat(cnf);
+    if (sat) {
+        auto sc = simp_conf;
+        sc.keep_empty_sampl = true;
+        for (int i = 0; i < do_puura; i++) cnf = arjun->standalone_get_simplified_cnf(cnf, sc);
+    }
+    std::string err;
+    if (!arjun->standalone_certify(cnf, input.in_file, !sat, certify_file, err)) {
+        cout << "ERROR: --certify: " << err << endl;
+        exit(EXIT_FAILURE);
+    }
+    cout << "c o [arjun] wrote the proof to '" << certify_file << "'" << endl;
+}
+
 void do_backward_pass() {
     ArjunNS::SimplifiedCNF cnf(fg);
     read_in_a_file(input_file, &cnf, etof_conf.all_indep, fg);
@@ -939,7 +981,13 @@ int main(int argc, char** argv) {
         cout << "ERROR: the output file for the functions must end in .aig or .v, or be /dev/null" << endl;
         exit(EXIT_FAILURE);
     }
-    if (synthesis || qbf2) {
+    if (!certify_file.empty()) {
+        if (synthesis || qbf2 || !output_file.empty()) {
+            cout << "ERROR: --certify takes only an input file, and no --synth or --2qbf" << endl;
+            exit(EXIT_FAILURE);
+        }
+        do_certify();
+    } else if (synthesis || qbf2) {
         do_synth_2qbf();
     } else {
         do_backward_pass();

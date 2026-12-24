@@ -2228,6 +2228,12 @@ public:
     // sampling vars are taken as sampling ones. Returns the clauses removed, net
     int64_t standalone_cover_drop(SimplifiedCNF& cnf, const ElimToFileConf& etof_conf);
 
+    // Writes a proof (spec-certify.md) that cnf and its definitions have the projected models of input: the clauses
+    // as they are in the file. unsat: that input has no model, cnf only gives the variables. Not for autarky,
+    // extension, weights. False, with the reason in err, if it cannot
+    bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
+        const std::string& fname, std::string& err);
+
     //Set config
     void set_verb(uint32_t verb);
     void set_distill(bool distill);

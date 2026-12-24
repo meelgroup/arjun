@@ -52,7 +52,11 @@ count of the input = 2^k * (number of models of F projected on O).
   goes from 1 model to 0. No rule changes the projection set.
 - Not [VeriPB](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.CP.2026.43) as the native format, although its
   counting extension is the closest. `preserved_rm` needs an explicit constraint C with v ↔ C, the backward pass only has a
-  Padoa refutation. The paper has no multiplier, weights or Skolem functions. Maybe an exporter later, as an outside judge.
+  Padoa refutation. The paper has no multiplier, weights or Skolem functions. But we want a converter to it, step 6.
+
+The format is in `spec-certify.md`. The only checker is the one in Lean, `certify --arjun` in `../ganak/lean`: no second one
+in C or Python to maintain. It shows how far it is and where the time goes, and says in which part and on which line a
+proof is wrong. A converter to VeriPB (step 6) gives a second opinion from a checker that is not ours.
 
 ## The backward proof comes afterwards
 
@@ -81,6 +85,15 @@ CNFs above where Arjun finishes with `--compile`, without autarky and extension:
 
 Not covered: CNFs where Arjun itself takes long, the most likely ones with a hard backbone.
 
+Measured (1b, 1c): `arjun --certify`, both directions, with our own propagator first and CaDiCaL for the rest, on the same 33:
+
+- All are proved, and accepted by the Lean checker. 27 need under 2 s for the proof, the longest are `mc2024_track3_152`
+  and `mc2024_track3_092` with 39 s and 35 s, nearly all of it in the backward direction. All 33 together take 101 s.
+- `mc2024_track1_124` now takes 10 s, 9 s of it forward: 146,339 clauses by propagation, 1,569 by search.
+- The largest proof has 43 MB. Reading and checking takes at most 1.2 s, for each of the 33.
+- A definition y = literal is only a function that works, not an equivalence that F implies. Only an X variable that was
+  replaced by a literal is equivalent to it.
+
 ## CryptoMiniSat with proofs on
 
 It writes LRUP, but these are missing or switched off:
@@ -99,9 +112,11 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
 
 1. `[wip]` **`--compile`, Arjun as a black box.** No autarky, extension or weights, CMS unchanged.
    - `[done]` 1a. Measure the forward proof: CaDiCaL can prove each clause of G from F again, see above.
-   - `[todo]` 1b. CaDiCaL writes LRAT for both directions.
-   - `[todo]` 1c. Lean: the rules, their composition with the circuit's proof, and the checker.
-   - `[todo]` 1d. `--certify` with Arjun on, fuzzing, damaged proofs are rejected.
+   - `[done]` 1b. `arjun --certify` writes LRAT for both directions.
+   - `[done]` 1c. Lean: the rules and the checker, `certify --arjun`. Fuzzing with `../count_fuzzer/fuzz.py --preprocess-only`,
+     also with damaged proofs. `--proof`: only the proofs, on every test, otherwise on 20% of them.
+   - `[todo]` 1d. `ganak --compile --certify` with Arjun on: the proof is composed with the circuit's, for one theorem about
+     the count of the input and the definitions.
 2. `[todo]` Autarky (witness) and extension (Padoa) with `--compile`.
 3. `[todo]` Normal counting: minimize and empties, then SBVA and cover-drop.
 4. `[todo]` Proof logging, where proving again is too slow:
@@ -109,9 +124,14 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      its activation variables must not leave it.
    - `[todo]` CMS, then the oracle's vivification.
 5. `[todo]` Weights.
+6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
+   - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
+   - `[todo]` Dropping the input's clauses: redundance with the definitions as the witness, then see if the projection can be stated.
+   - `[todo]` Decide what cannot be converted (multiplier, weights), and check the converted proofs in the fuzzer.
 
 ## Risks
 
 - Proving backbone and vivified clauses again may be as hard as finding them, on CNFs harder than those of 1a. Step 4 is the fallback.
-- Large CNFs: one CaDiCaL query per clause is too slow for `mc2024_track1_124`. Most need only propagation, which can be done without a solver.
+- The backward direction can need much search: 4,802 clauses and 35 s for `mc2024_track3_092`.
+- VeriPB may be too slow for the large proofs. The converter is then only for small ones.
 - LRAT of the definitions can be large, if the AIGs are.

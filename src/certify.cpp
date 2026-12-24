@@ -1,0 +1,515 @@
+/*
+ Arjun
+
+ Copyright (c) 2020, Mate Soos and Kuldeep S. Meel. All rights reserved.
+
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ THE SOFTWARE.
+ */
+
+#include "certify.h"
+#include "constants.h"
+#include "time_mem.h"
+
+#include <algorithm>
+#include <cadical.hpp>
+#include <charconv>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <tracer.hpp>
+
+using namespace ArjunInt;
+using namespace ArjunNS;
+using CMSat::Lit;
+using std::string;
+using std::vector;
+
+static void put(string& out, const int64_t n) {
+    char num[24];
+    out.append(num, std::to_chars(num, num + sizeof(num), n).ptr);
+    out += ' ';
+}
+
+// Keeps what CaDiCaL derives, and writes only what a proved clause needs
+struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
+    struct Step { uint64_t id = 0; vector<int> cl; vector<int64_t> hints; };
+
+    explicit CadicalProver(ImpliedProver& _p) : p(_p) {
+        for (const char* o : {"elim", "fastelim", "block", "cover", "condition", "factor", "lucky", "luckyassumptions",
+                "inprobing", "congruence", "sweep"}) solver.set(o, 0);
+        solver.connect_proof_tracer(this, true);
+    }
+    ~CadicalProver() override { solver.disconnect_proof_tracer(this); }
+
+    void add_original_clause(int64_t id, bool, const vector<int>&, bool restored) override {
+        if (!restored) steps[id].id = given_id;
+    }
+    void add_derived_clause(int64_t id, bool, int witness, const vector<int>& cl, const vector<int64_t>& hints) override {
+        release_assert(witness == 0 && "only implied clauses can be proved");
+        steps[id] = {0, cl, hints};
+    }
+    void add_assumption_clause(int64_t id, const vector<int>& cl, const vector<int64_t>& hints) override {
+        steps[id] = {0, cl, hints};
+    }
+    void conclude_unsat(CaDiCaL::ConclusionType, const vector<int64_t>& ids) override { conclusion = ids; }
+
+    // The IDs in our proof of clauses that show cl, none if it does not follow
+    vector<uint64_t> prove(const vector<int>& cl) {
+        for (; num_given < p.cls.size(); num_given++) {
+            const auto& c = p.cls[num_given];
+            given_id = c.id;
+            for (uint32_t i = 0; i < c.size; i++) solver.add(p.lits[c.start + i]);
+            solver.add(0);
+        }
+        for (const auto& l : cl) solver.assume(-l);
+        conclusion.clear();
+        if (solver.solve() != 20) return {};
+        solver.conclude();
+        vector<uint64_t> ret;
+        for (const auto& id : conclusion) ret.push_back(write(id));
+        return ret;
+    }
+
+private:
+    uint64_t write(const int64_t root) {
+        vector<int64_t> todo{root};
+        while (!todo.empty()) {
+            auto& s = steps.at(todo.back());
+            if (s.id) { todo.pop_back(); continue; }
+            const size_t before = todo.size();
+            for (const auto& h : s.hints) if (!steps.at(h).id) todo.push_back(h);
+            if (todo.size() > before) continue;
+            vector<uint64_t> hints;
+            for (const auto& h : s.hints) hints.push_back(steps.at(h).id);
+            s.id = p.write_step(s.cl, hints);
+            s.cl = {};
+            s.hints = {};
+            todo.pop_back();
+        }
+        return steps.at(root).id;
+    }
+
+    ImpliedProver& p;
+    CaDiCaL::Solver solver;
+    size_t num_given = 0;
+    uint64_t given_id = 0;
+    std::unordered_map<int64_t, Step> steps;
+    vector<int64_t> conclusion;
+};
+
+ImpliedProver::ImpliedProver(string& _out, const uint32_t num_vars) : out(_out), watches(2 * ((size_t)num_vars + 1)),
+    vals(num_vars + 1, 0), reason(num_vars + 1, no_reason), trail_pos(num_vars + 1, 0), unit_id(num_vars + 1, 0),
+    seen(num_vars + 1, 0) {}
+ImpliedProver::~ImpliedProver() = default;
+
+size_t ImpliedProver::ClauseHash::operator()(const vector<int>& cl) const {
+    uint64_t h = cl.size();
+    for (const auto& l : cl) h = (h ^ (uint64_t)(int64_t)l) * 0x9E3779B97F4A7C15ULL, h ^= h >> 29;
+    return h;
+}
+
+bool ImpliedProver::normalize(vector<int>& cl) {
+    std::sort(cl.begin(), cl.end(), [](int a, int b) { return std::abs(a) != std::abs(b) ? std::abs(a) < std::abs(b) : a < b; });
+    cl.erase(std::unique(cl.begin(), cl.end()), cl.end());
+    for (size_t i = 1; i < cl.size(); i++) if (cl[i] == -cl[i-1]) return false;
+    return true;
+}
+
+uint64_t ImpliedProver::write_step(const vector<int>& cl, const vector<uint64_t>& hints) {
+    const uint64_t id = next_id++;
+    put(out, id);
+    for (const auto& l : cl) put(out, l);
+    out += "0 ";
+    for (const auto& h : hints) put(out, h);
+    out += "0\n";
+    return id;
+}
+
+void ImpliedProver::enqueue(const int l, const uint32_t from) {
+    const int v = std::abs(l);
+    vals[v] = l > 0 ? 1 : -1;
+    reason[v] = from;
+    trail_pos[v] = trail.size();
+    trail.push_back(l);
+}
+
+uint32_t ImpliedProver::propagate() {
+    while (qhead < trail.size()) {
+        const int f = -trail[qhead++];
+        auto& ws = watches[idx(f)];
+        size_t j = 0;
+        for (size_t i = 0; i < ws.size(); i++) {
+            const Watch w = ws[i];
+            if (val(w.blocker) > 0) { ws[j++] = w; continue; }
+            int* c = &lits[cls[w.cl].start];
+            const uint32_t size = cls[w.cl].size;
+            if (c[0] == f) std::swap(c[0], c[1]);
+            if (val(c[0]) > 0) { ws[j++] = {w.cl, c[0]}; continue; }
+            uint32_t k = 2;
+            while (k < size && val(c[k]) < 0) k++;
+            if (k < size) {
+                std::swap(c[1], c[k]);
+                watches[idx(c[1])].push_back({w.cl, c[0]});
+                continue;
+            }
+            ws[j++] = w;
+            if (val(c[0]) < 0) {
+                while (++i < ws.size()) ws[j++] = ws[i];
+                ws.resize(j);
+                return w.cl;
+            }
+            enqueue(c[0], w.cl);
+        }
+        ws.resize(j);
+    }
+    return no_reason;
+}
+
+// Without assumptions: each new unit becomes a step, so that later hints need only that one
+void ImpliedProver::propagate_top() {
+    size_t done = trail.size();
+    while (done > 0 && !unit_id[std::abs(trail[done-1])]) done--;
+    const uint32_t confl = propagate();
+    auto false_hints = [&](const uint32_t at, const int except) {
+        vector<uint64_t> hints;
+        for (uint32_t i = 0; i < cls[at].size; i++) {
+            const int l = lits[cls[at].start + i];
+            if (l != except) hints.push_back(unit_id[std::abs(l)]);
+        }
+        hints.push_back(cls[at].id);
+        return hints;
+    };
+    for (; done < trail.size(); done++) {
+        const int l = trail[done];
+        const uint32_t r = reason[std::abs(l)];
+        unit_id[std::abs(l)] = cls[r].size == 1 ? cls[r].id : write_step({l}, false_hints(r, l));
+    }
+    if (confl != no_reason) empty_id = write_step({}, false_hints(confl, 0));
+}
+
+void ImpliedProver::attach(const vector<int>& cl, const uint64_t id) {
+    if (empty_id) return;
+    if (cl.empty()) { empty_id = id; return; }
+    const uint32_t at = cls.size();
+    cls.push_back({lits.size(), (uint32_t)cl.size(), id});
+    lits.insert(lits.end(), cl.begin(), cl.end());
+    int* c = &lits[cls[at].start];
+    std::stable_partition(c, c + cl.size(), [&](int l) { return val(l) >= 0; });
+    if (cl.size() > 1) {
+        watches[idx(c[0])].push_back({at, c[1]});
+        watches[idx(c[1])].push_back({at, c[0]});
+    }
+    if (val(c[0]) < 0) {
+        vector<uint64_t> hints;
+        for (const auto& l : cl) hints.push_back(unit_id[std::abs(l)]);
+        hints.push_back(id);
+        empty_id = write_step({}, hints);
+    } else if (val(c[0]) == 0 && (cl.size() == 1 || val(c[1]) < 0)) {
+        enqueue(c[0], at);
+        propagate_top();
+    }
+}
+
+void ImpliedProver::add_given(vector<int> cl) {
+    const uint64_t id = next_id++;
+    if (!normalize(cl)) return;
+    if (have.emplace(cl, id).second) given.emplace_back(std::move(cl), id);
+}
+
+vector<uint64_t> ImpliedProver::hints_of(const uint32_t confl, const vector<int>& cl) {
+    vector<int> vars;
+    auto mark = [&](const uint32_t at) {
+        for (uint32_t i = 0; i < cls[at].size; i++) {
+            const int v = std::abs(lits[cls[at].start + i]);
+            if (!seen[v]) { seen[v] = 1; vars.push_back(v); }
+        }
+    };
+    for (const auto& l : cl) seen[std::abs(l)] = 2;
+    mark(confl);
+    for (size_t i = 0; i < vars.size(); i++) if (!unit_id[vars[i]]) mark(reason[vars[i]]);
+    std::sort(vars.begin(), vars.end(), [&](int a, int b) { return trail_pos[a] < trail_pos[b]; });
+    vector<uint64_t> hints;
+    for (const auto& v : vars) { hints.push_back(unit_id[v] ? unit_id[v] : cls[reason[v]].id); seen[v] = 0; }
+    for (const auto& l : cl) seen[std::abs(l)] = 0;
+    hints.push_back(cls[confl].id);
+    return hints;
+}
+
+uint64_t ImpliedProver::prove(vector<int> cl) {
+    // the given clauses are only attached here, as this can write steps, whose IDs come after theirs
+    for (const auto& [c, id] : given) attach(c, id);
+    given.clear();
+    release_assert(normalize(cl));
+    if (const auto it = have.find(cl); it != have.end()) { stats.given++; return it->second; }
+
+    vector<uint64_t> hints;
+    if (empty_id) hints = {empty_id};
+    else {
+        for (const auto& l : cl) if (val(l) > 0) { hints = {unit_id[std::abs(l)]}; break; }
+    }
+    if (hints.empty()) {
+        const size_t top = trail.size();
+        for (const auto& l : cl) if (val(l) == 0) enqueue(-l, no_reason);
+        const uint32_t confl = propagate();
+        if (confl != no_reason) hints = hints_of(confl, cl);
+        while (trail.size() > top) { vals[std::abs(trail.back())] = 0; trail.pop_back(); }
+        qhead = top;
+    }
+    if (!hints.empty()) stats.propagated++;
+    else {
+        if (!cadical) cadical = std::make_unique<CadicalProver>(*this);
+        hints = cadical->prove(cl);
+        if (hints.empty()) return 0;
+        stats.solved++;
+    }
+    const uint64_t id = write_step(cl, hints);
+    have.emplace(cl, id);
+    attach(cl, id);
+    return id;
+}
+
+namespace {
+
+int to_int(const Lit l) { return l.sign() ? -(int)l.var() - 1 : (int)l.var() + 1; }
+
+// The output, over the variables of the input: clauses, and what defines the other variables
+class Output {
+public:
+    Output(const SimplifiedCNF& _cnf, bool unsat);
+    bool ok() const { return err.empty(); }
+    // Writes the definitions, gives the clauses they stand for
+    vector<vector<int>> write_defs(string& out);
+
+    string err;
+    vector<vector<int>> cls;
+    uint32_t num_vars;
+
+private:
+    struct Def { int lit = 0; const aig_lit* aig = nullptr; };
+    void add_classes();
+    void write_def(uint32_t v, string& out);
+    int node_lit(const aig_lit& a);
+
+    const SimplifiedCNF& cnf;
+    std::map<uint32_t, Def> defs;
+    std::map<uint64_t, int> node_of; // by AIG nid
+    int true_lit = 0;
+    vector<vector<int>> def_cls;
+};
+
+Output::Output(const SimplifiedCNF& _cnf, const bool unsat) : num_vars(_cnf.get_orig_num_vars()), cnf(_cnf) {
+    if (unsat) cls.push_back({});
+    else add_classes();
+}
+
+void Output::add_classes() {
+    const auto& proj = cnf.get_orig_sampl_vars();
+    auto classes = cnf.get_new_to_orig_var_list();
+    std::map<uint32_t, uint32_t> new_of;
+    for (auto it = classes.begin(); it != classes.end();) {
+        if (it->first >= cnf.nVars()) { it = classes.erase(it); continue; }
+        for (const auto& l : it->second) new_of[l.var()] = it->first;
+        ++it;
+    }
+    for (uint32_t v = 0; v < num_vars; v++) {
+        const auto& d = cnf.get_def(v);
+        if (new_of.count(v) || d == nullptr) continue;
+        // for the others the literal is only a function that works, not an equivalence
+        if (d->type == AIGT::t_lit && proj.count(v)) {
+            if (const auto it = new_of.find(d->var); it != new_of.end()) {
+                auto& c = classes[it->second];
+                const auto same = std::find_if(c.begin(), c.end(), [&](const Lit l) { return l.var() == d->var; });
+                release_assert(same != c.end());
+                c.push_back(Lit(v, same->sign() != d.neg));
+                new_of[v] = it->second;
+                continue;
+            }
+        }
+        if (d->type == AIGT::t_const && proj.count(v)) cls.push_back({d.neg ? -(int)v - 1 : (int)v + 1});
+        else if (proj.count(v)) { err = "projection variable " + std::to_string(v + 1) + " was eliminated"; return; }
+        else defs[v].aig = &d;
+    }
+
+    vector<int> rep(cnf.nVars(), 0);
+    for (auto& [nv, c] : classes) {
+        std::sort(c.begin(), c.end(), [&](const Lit a, const Lit b) {
+            const bool pa = proj.count(a.var()), pb = proj.count(b.var());
+            return pa != pb ? pa : a < b; });
+        rep[nv] = to_int(c[0]);
+        for (size_t i = 1; i < c.size(); i++) {
+            const int l = to_int(c[i]);
+            if (proj.count(c[i].var())) {
+                cls.push_back({-rep[nv], l});
+                cls.push_back({rep[nv], -l});
+            } else defs[c[i].var()].lit = l > 0 ? rep[nv] : -rep[nv];
+        }
+    }
+    for (const auto& cl : cnf.get_clauses()) {
+        vector<int> c;
+        for (const auto& l : cl) {
+            release_assert(rep[l.var()] != 0);
+            c.push_back(l.sign() ? -rep[l.var()] : rep[l.var()]);
+        }
+        cls.push_back(std::move(c));
+    }
+}
+
+int Output::node_lit(const aig_lit& a) {
+    int l;
+    if (a->type == AIGT::t_const) l = true_lit;
+    else if (a->type == AIGT::t_lit) l = (int)a->var + 1;
+    else l = node_of.at(a->nid);
+    return a.neg ? -l : l;
+}
+
+void Output::write_def(const uint32_t v, string& out) {
+    const auto& def = defs.at(v);
+    int l = def.lit;
+    if (def.aig) {
+        vector<const aig_lit*> todo{def.aig};
+        while (!todo.empty()) {
+            const aig_lit& a = *todo.back();
+            if (a->type == AIGT::t_const && !true_lit) {
+                true_lit = ++num_vars;
+                out += "n 0\n";
+                def_cls.push_back({true_lit});
+            }
+            if (a->type != AIGT::t_and || node_of.count(a->nid)) { todo.pop_back(); continue; }
+            const size_t before = todo.size();
+            for (const auto* c : {&a->l, &a->r})
+                if ((*c)->type == AIGT::t_and ? !node_of.count((*c)->nid) : (*c)->type == AIGT::t_const && !true_lit)
+                    todo.push_back(c);
+            if (todo.size() > before) continue;
+            const int x = node_lit(a->l), y = node_lit(a->r), n = ++num_vars;
+            node_of[a->nid] = n;
+            out += "n ";
+            put(out, x);
+            put(out, y);
+            out += "0\n";
+            def_cls.push_back({-n, x});
+            def_cls.push_back({-n, y});
+            def_cls.push_back({n, -x, -y});
+            todo.pop_back();
+        }
+        l = node_lit(*def.aig);
+    }
+    const int y = (int)v + 1;
+    out += "d ";
+    put(out, y);
+    put(out, l);
+    out += "0\n";
+    def_cls.push_back({-y, l});
+    def_cls.push_back({y, -l});
+}
+
+vector<vector<int>> Output::write_defs(string& out) {
+    // a definition can use other defined variables: those come first
+    std::map<uint32_t, std::set<uint32_t>> uses;
+    for (const auto& [v, d] : defs) {
+        if (d.aig) AIG::get_dependent_vars(*d.aig, uses[v], v);
+        else uses[v] = {(uint32_t)std::abs(d.lit) - 1};
+    }
+    std::map<uint32_t, int> state;
+    vector<uint32_t> todo;
+    for (const auto& [first, _] : defs) {
+        todo.push_back(first);
+        while (!todo.empty()) {
+            const uint32_t v = todo.back();
+            if (state[v] == 2) { todo.pop_back(); continue; }
+            if (state[v] == 1) { write_def(v, out); state[v] = 2; todo.pop_back(); continue; }
+            state[v] = 1;
+            for (const auto& u : uses.at(v)) if (defs.count(u) && state[u] != 2) {
+                release_assert(state[u] == 0 && "definitions are cyclic");
+                todo.push_back(u);
+            }
+        }
+    }
+    return std::move(def_cls);
+}
+
+}
+
+bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
+        const string& fname, const Config& conf, string& err) {
+    const double start = cpuTime();
+    if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
+    Output output(cnf, unsat);
+    if (!output.ok()) { err = output.err; return false; }
+    std::ofstream f(fname, std::ios::binary);
+    string out = "arjun 1\n";
+    auto flush = [&] { f.write(out.data(), out.size()); out.clear(); };
+
+    vector<vector<int>> in;
+    for (const auto& cl : input) {
+        in.emplace_back();
+        for (const auto& l : cl) in.back().push_back(to_int(l));
+    }
+
+    // the short ones first, they help with the others
+    auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what) {
+        vector<uint32_t> order;
+        for (uint32_t i = 0; i < cls.size(); i++) order.push_back(i);
+        std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cls[a].size() < cls[b].size(); });
+        vector<uint64_t> ids(cls.size(), 0);
+        for (const auto& i : order) {
+            const auto& cl = cls[i];
+            if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
+            ids[i] = p.prove(cl);
+            if (!ids[i]) {
+                err = string(what) + " does not follow:";
+                for (const auto& l : cl) err += " " + std::to_string(l);
+                return vector<uint64_t>();
+            }
+            if (out.size() > (1U << 20)) flush();
+        }
+        const auto& s = p.get_stats();
+        verb_print(1, "[certify] " << what << " there: " << s.given << " by propagation: " << s.propagated
+            << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+        return ids;
+    };
+    auto put_ids = [&](const char kind, const vector<uint64_t>& ids) {
+        out += kind;
+        out += ' ';
+        put(out, ids.size());
+        for (const auto& id : ids) put(out, id);
+        out += '\n';
+    };
+
+    {
+        ImpliedProver p(out, cnf.get_orig_num_vars());
+        for (const auto& cl : in) p.add_given(cl);
+        const auto ids = prove_all(p, output.cls, "clause of the output");
+        if (!err.empty()) return false;
+        put_ids('o', ids);
+    }
+    const auto def_cls = output.write_defs(out);
+    {
+        ImpliedProver p(out, output.num_vars);
+        for (const auto& cl : output.cls) p.add_given(cl);
+        for (const auto& cl : def_cls) p.add_given(cl);
+        const auto ids = prove_all(p, in, "clause of the input");
+        if (!err.empty()) return false;
+        put_ids('i', ids);
+    }
+    flush();
+    f.close();
+    if (!f) { err = "cannot write " + fname; return false; }
+    return true;
+}
