@@ -37,6 +37,7 @@
 #include "backward.h"
 #include "cover_synth.h"
 #include "certify.h"
+#include "cms_log.h"
 #include "cover_drop.h"
 #include "minimize.h"
 #include "GitSHA1.h"
@@ -178,6 +179,10 @@ DLL_PUBLIC int64_t Arjun::standalone_cover_drop(SimplifiedCNF& cnf, const ElimTo
     }
     CoverDrop cover(arjdata->conf, cnf, univ, etof_conf, gate_def);
     return cover.run();
+}
+
+DLL_PUBLIC void Arjun::set_certify_log(const std::string& prefix) {
+    arjdata->conf.certify_logs = std::make_shared<CertifyLogs>(CertifyLogs{prefix, {}});
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,

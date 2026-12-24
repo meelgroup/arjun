@@ -145,18 +145,24 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      the IDs that imply the clause, and says if it was redundant, weakened, or the equivalence of a replaced variable. Read
      from the end, the log gives back the input, starting from the output, the weakened clauses and the equivalences.
      No search is needed to read it: each removed clause has all its IDs, in the order of LRAT, though some can be useless.
-   - `[todo]` Variable elimination: the clauses of y follow from its definition and the resolvents. The AIG is rewritten later:
-     log that, or prove the old and the new function equal.
-   - `[todo]` Oracle: clause IDs, and the chain of each learnt clause, unit and conflict. Vivification then has the chain of the
-     shorter clause, sparsification that of the removed one. Until then CMS asserts that proofs are off in both.
-   - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
+   - `[done]` Arjun reads that log in `certify.cpp` (`cms_log.cpp`) instead of proving again. Logs can be huge, so nothing keeps
+     them in memory: binary, streamed to a file next to the proof (`/tmp` is often in memory), then mapped and read from the
+     end, a few bytes in memory for each ID. What has no reason, or a wrong one, is searched for: the log cannot make a wrong proof.
+   - `[done]` Variable elimination: the clauses of y follow from its definition and the resolvents. In the order of the log, by
+     propagation, with a step for each case of the definition, and with only the definitions of the clause's variables.
+     Before, a query had 4 conflicts but 50,000 propagations, through all definitions. Rewritten AIGs are no problem.
+   - `[wip]` Oracle: a vivified clause follows from the shorter one, no chain is needed. `[todo]` Sparsification: the chain of each
+     learnt clause, unit and conflict. It is searched for now, which is nearly all of the time for `mc2024_track3_152`.
+   - `[todo]` Only keep the steps that the input needs: the proofs are up to 5 times larger with the log.
+   - `[todo]` CadiBack: only for the forward direction, the backward one does not need it. Units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
-   - `[wip]` Arjun: read that log in `certify.cpp` instead of proving again. Logs can be huge, so nothing keeps them in memory:
-     - Binary, streamed to a file next to the proof. Not in `/tmp`, which is often in memory.
-     - Forward pass over the mapped file: which clauses the input needs, a few bytes for each ID.
-     - Then only those, from the end: replay the IDs, drop the useless ones, write the LRAT step.
-     - Arjun gives the redundant clauses of the CNF to CMS, which refuses them with proofs on: leave them out.
-     - The fallback only looks at the definitions below the clause: a query now has 4 conflicts but 50,000 propagations, through all of them.
+   - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CMS first.
+
+| Input clauses, backward | Before | Cases of the definitions, no log | With the log |
+|---|---|---|---|
+| `mc2024_track3_092` | 38.7 s, 4,908 searched | 19.3 s, 397 | 2.4 s, 0 |
+| `mc2024_track3_152` | 46.2 s, 4,444 searched | 43.5 s, 1,030 | 16.4 s, 4,319 |
+
 5. `[todo]` Weights.
 6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
    - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
@@ -173,6 +179,6 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
 ## Risks
 
 - Proving backbone and vivified clauses again may be as hard as finding them, on CNFs harder than those of 1a. Step 4 is the fallback.
-- The backward direction can need much search: 4,802 clauses and 35 s for `mc2024_track3_092`.
+- The backward direction can need much search: without the chains of Oracle, each sparsified clause does.
 - VeriPB may be too slow for the large proofs. The converter is then only for small ones.
 - LRAT of the definitions can be large, if the AIGs are.

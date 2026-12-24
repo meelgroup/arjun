@@ -52,6 +52,7 @@ set(libfiles
     cover_drop.cpp
     verilog.cpp
     certify.cpp
+    cms_log.cpp
     cegr.cpp
     brute_force_synth.cpp
     aig_rewrite.cpp

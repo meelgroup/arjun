@@ -2229,6 +2229,10 @@ public:
     // sampling vars are taken as sampling ones. Returns the clauses removed, net
     int64_t standalone_cover_drop(SimplifiedCNF& cnf, const ElimToFileConf& etof_conf);
 
+    // For standalone_certify(): simplification from now on logs why it is right, to files that start with this name. They
+    // can be huge. Certification reads and deletes them, without them it has to search for the proof
+    void set_certify_log(const std::string& prefix);
+
     // Writes a proof (spec-certify.md) that cnf and its definitions have the projected models of input: the clauses
     // as they are in the file. unsat: that input has no model, cnf only gives the variables. Also that the sampling set
     // determines the opt sampling set. Not for weights. False, with the reason in err, if it cannot

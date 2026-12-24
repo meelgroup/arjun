@@ -23,6 +23,7 @@
  */
 
 #include "certify.h"
+#include "cms_log.h"
 #include "constants.h"
 #include "time_mem.h"
 
@@ -30,6 +31,7 @@
 #include <cadical.hpp>
 #include <charconv>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <map>
 #include <set>
@@ -51,7 +53,7 @@ static void put(string& out, const int64_t n) {
 struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
     struct Step { uint64_t id = 0; vector<int> cl; vector<int64_t> hints; };
 
-    explicit CadicalProver(ImpliedProver& _p) : p(_p) {
+    CadicalProver(ImpliedProver& _p, const bool _use_defs) : p(_p), use_defs(_use_defs) {
         for (const char* o : {"elim", "fastelim", "block", "cover", "condition", "factor", "lucky", "luckyassumptions",
                 "inprobing", "congruence", "sweep", "walk", "warmup"}) solver.set(o, 0);
         solver.connect_proof_tracer(this, true);
@@ -74,6 +76,7 @@ struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
     vector<uint64_t> prove(const vector<int>& cl, const int max_confl, bool& unknown) {
         for (; num_given < p.cls.size(); num_given++) {
             const auto& c = p.cls[num_given];
+            if (!use_defs && p.gate_of[num_given]) continue;
             given_id = c.id;
             for (uint32_t i = 0; i < c.size; i++) solver.add(p.lits[c.start + i]);
             solver.add(0);
@@ -110,6 +113,7 @@ private:
     }
 
     ImpliedProver& p;
+    const bool use_defs;
     CaDiCaL::Solver solver;
     size_t num_given = 0;
     uint64_t given_id = 0;
@@ -119,7 +123,7 @@ private:
 
 ImpliedProver::ImpliedProver(string& _out, const uint32_t num_vars) : out(_out), watches(2 * ((size_t)num_vars + 1)),
     vals(num_vars + 1, 0), reason(num_vars + 1, no_reason), trail_pos(num_vars + 1, 0), unit_id(num_vars + 1, 0),
-    seen(num_vars + 1, 0) {}
+    seen(num_vars + 1, 0), gates(num_vars + 1), near(num_vars + 1, 0) {}
 ImpliedProver::~ImpliedProver() = default;
 
 size_t ImpliedProver::ClauseHash::operator()(const vector<int>& cl) const {
@@ -161,6 +165,7 @@ uint32_t ImpliedProver::propagate() {
         for (size_t i = 0; i < ws.size(); i++) {
             const Watch w = ws[i];
             if (val(w.blocker) > 0) { ws[j++] = w; continue; }
+            if (only_near && gate_of[w.cl] && near[gate_of[w.cl]] != near_now) { ws[j++] = w; continue; }
             int* c = &lits[cls[w.cl].start];
             const uint32_t size = cls[w.cl].size;
             if (c[0] == f) std::swap(c[0], c[1]);
@@ -185,6 +190,56 @@ uint32_t ImpliedProver::propagate() {
     return no_reason;
 }
 
+void ImpliedProver::undo(const size_t to) {
+    while (trail.size() > to) { vals[std::abs(trail.back())] = 0; trail.pop_back(); }
+    qhead = to;
+}
+
+// An input of an AND that is false, but none of its inputs is yet. Looks at the definitions of the variables of cl, first at
+// the one that uses the others: that is the one that was eliminated
+int ImpliedProver::find_split(const vector<int>& cl) const {
+    vector<int> roots;
+    for (const auto& l : cl) if (gates[std::abs(l)].a && !gates[std::abs(l)].b) roots.push_back(std::abs(l));
+    std::sort(roots.begin(), roots.end(), [&](int a, int b) { return gates[a].order < gates[b].order; });
+    int max_nodes = 1000;
+    vector<int> todo;
+    while (!roots.empty()) {
+        todo.assign(1, std::abs(gates[roots.back()].a));
+        roots.pop_back();
+        while (!todo.empty() && max_nodes-- > 0) {
+            const int v = todo.back();
+            todo.pop_back();
+            const auto& g = gates[v];
+            if (!g.b || !vals[v]) continue;
+            if (vals[v] < 0 && !val(g.a) && !val(g.b)) return g.a;
+            if (vals[v] > 0 || val(g.a) < 0) todo.push_back(std::abs(g.a));
+            if (vals[v] > 0 || val(g.a) >= 0) todo.push_back(std::abs(g.b));
+        }
+    }
+    return 0;
+}
+
+uint32_t ImpliedProver::refute(vector<int>& cl, int& max_splits) {
+    uint32_t confl;
+    while ((confl = propagate()) == no_reason) {
+        const int l = max_splits-- > 0 ? find_split(cl) : 0;
+        if (!l) return no_reason;
+        const size_t before = trail.size();
+        cl.push_back(l);
+        enqueue(-l, no_reason);
+        const uint32_t c = refute(cl, max_splits);
+        if (c == no_reason) return no_reason;
+        const auto hints = hints_of(c, cl);
+        undo(before);
+        // only a reason, prove() removes it
+        cls.push_back({lits.size(), (uint32_t)cl.size(), write_step(cl, hints)});
+        lits.insert(lits.end(), cl.begin(), cl.end());
+        cl.pop_back();
+        enqueue(l, cls.size() - 1);
+    }
+    return confl;
+}
+
 // Without assumptions: each new unit becomes a step, so that later hints need only that one
 void ImpliedProver::propagate_top() {
     size_t done = trail.size();
@@ -207,11 +262,12 @@ void ImpliedProver::propagate_top() {
     if (confl != no_reason) empty_id = write_step({}, false_hints(confl, 0));
 }
 
-void ImpliedProver::attach(const vector<int>& cl, const uint64_t id) {
+void ImpliedProver::attach(const vector<int>& cl, const uint64_t id, const int gate) {
     if (empty_id) return;
     if (cl.empty()) { empty_id = id; return; }
     const uint32_t at = cls.size();
     cls.push_back({lits.size(), (uint32_t)cl.size(), id});
+    gate_of.push_back(gate);
     lits.insert(lits.end(), cl.begin(), cl.end());
     int* c = &lits[cls[at].start];
     std::stable_partition(c, c + cl.size(), [&](int l) { return val(l) >= 0; });
@@ -230,10 +286,10 @@ void ImpliedProver::attach(const vector<int>& cl, const uint64_t id) {
     }
 }
 
-void ImpliedProver::add_given(vector<int> cl) {
+void ImpliedProver::add_given(vector<int> cl, const int gate) {
     const uint64_t id = next_id++;
     if (!normalize(cl)) return;
-    if (have.emplace(cl, id).second) given.emplace_back(std::move(cl), id);
+    if (have.emplace(cl, id).second) given.push_back({std::move(cl), id, gate});
 }
 
 vector<uint64_t> ImpliedProver::hints_of(const uint32_t confl, const vector<int>& cl) {
@@ -255,11 +311,84 @@ vector<uint64_t> ImpliedProver::hints_of(const uint32_t confl, const vector<int>
     return hints;
 }
 
-uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown) {
-    unknown = false;
-    // the given clauses are only attached here, as this can write steps, whose IDs come after theirs
-    for (const auto& [c, id] : given) attach(c, id);
+void ImpliedProver::set_near(const vector<int>& cl) {
+    near_now++;
+    vector<int> todo;
+    for (const auto& l : cl) if (gates[std::abs(l)].a) todo.push_back(std::abs(l));
+    while (!todo.empty()) {
+        const int v = todo.back();
+        todo.pop_back();
+        if (near[v] == near_now) continue;
+        near[v] = near_now;
+        for (const int in : {std::abs(gates[v].a), std::abs(gates[v].b)}) if (in && gates[in].b) todo.push_back(in);
+    }
+}
+
+vector<uint64_t> ImpliedProver::hints_by_cases(vector<int>& cl) {
+    const size_t top = trail.size(), num_cls = cls.size(), num_lits = lits.size(), size = cl.size();
+    for (const auto& l : cl) if (val(l) == 0) enqueue(-l, no_reason);
+    int max_splits = 100;
+    const uint32_t confl = refute(cl, max_splits);
+    cl.resize(size);
+    vector<uint64_t> hints;
+    if (confl != no_reason) {
+        hints = hints_of(confl, cl);
+        if (cls.size() > num_cls) stats.split++;
+    }
+    undo(top);
+    cls.resize(num_cls);
+    lits.resize(num_lits);
+    return hints;
+}
+
+// Not in add_given(), as this can write steps, whose IDs come after those of the given clauses
+void ImpliedProver::attach_given() {
+    for (const auto& g : given) attach(g.cl, g.id, g.gate);
     given.clear();
+}
+
+uint64_t ImpliedProver::find(vector<int> cl) const {
+    if (!normalize(cl)) return 0;
+    const auto it = have.find(cl);
+    return it == have.end() ? 0 : it->second;
+}
+
+uint64_t ImpliedProver::replay(vector<int> cl, const vector<Hint>& hints) {
+    attach_given();
+    if (!normalize(cl)) return 0;
+    if (const auto it = have.find(cl); it != have.end()) { stats.given++; return it->second; }
+    vector<uint64_t> used;
+    vector<int> set;
+    auto assign = [&](const int l) { replay_vals[std::abs(l)] = l > 0 ? 1 : -1; set.push_back(l); };
+    replay_vals.resize(vals.size(), 0);
+    for (const auto& l : cl) assign(-l);
+    bool confl = false;
+    for (const auto& h : hints) {
+        int unit = 0;
+        bool useless = false;
+        for (const auto& l : *h.cl) {
+            const int v = l > 0 ? replay_vals[l] : -replay_vals[-l];
+            if (v < 0 || l == unit) continue;
+            if (v > 0 || unit) { useless = true; break; }
+            unit = l;
+        }
+        if (useless) continue;
+        used.push_back(h.id);
+        if (!unit) { confl = true; break; }
+        assign(unit);
+    }
+    for (const auto& l : set) replay_vals[std::abs(l)] = 0;
+    if (!confl) return 0;
+    stats.replayed++;
+    const uint64_t id = write_step(cl, used);
+    have.emplace(cl, id);
+    attach(cl, id);
+    return id;
+}
+
+uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown, const bool use_defs) {
+    unknown = false;
+    attach_given();
     release_assert(normalize(cl));
     if (const auto it = have.find(cl); it != have.end()) { stats.given++; return it->second; }
 
@@ -269,18 +398,21 @@ uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown
         for (const auto& l : cl) if (val(l) > 0) { hints = {unit_id[std::abs(l)]}; break; }
     }
     if (hints.empty()) {
-        const size_t top = trail.size();
-        for (const auto& l : cl) if (val(l) == 0) enqueue(-l, no_reason);
-        const uint32_t confl = propagate();
-        if (confl != no_reason) hints = hints_of(confl, cl);
-        while (trail.size() > top) { vals[std::abs(trail.back())] = 0; trail.pop_back(); }
-        qhead = top;
+        only_near = num_gates > 0;
+        if (only_near) set_near(cl);
+        hints = hints_by_cases(cl);
+        if (only_near) {
+            only_near = false;
+            if (hints.empty()) hints = hints_by_cases(cl);
+            else stats.near++;
+        }
     }
     if (!hints.empty()) stats.propagated++;
     else {
         if (max_confl == 0) { unknown = true; return 0; }
-        if (!cadical) cadical = std::make_unique<CadicalProver>(*this);
-        hints = cadical->prove(cl, max_confl, unknown);
+        auto& prover = use_defs ? cadical : cadical_no_defs;
+        if (!prover) prover = std::make_unique<CadicalProver>(*this, use_defs);
+        hints = prover->prove(cl, max_confl, unknown);
         if (hints.empty()) return 0;
         stats.solved++;
     }
@@ -473,8 +605,62 @@ vector<vector<int>> Output::write_defs(string& out) {
 
 }
 
+// What the log of CMS says about the clauses it removed, from the end: they follow from those that are there later. Those
+// without a reason: from the definitions, or it is a pass that does not log. Leaves out what it cannot prove quickly
+static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const Config& conf, const std::function<void()>& written) {
+    const double start = cpuTime();
+    const CmsLog log(log_file);
+    if (!log.ok()) { verb_print(1, "[certify] WARNING: the log " << log_file.fname << " is not usable"); return; }
+    vector<uint64_t> id_of(log.num_ids(), 0);
+    vector<vector<int>> cls;
+    vector<ImpliedProver::Hint> hints;
+    vector<int> cl;
+    CmsLog::Deletion del;
+    vector<uint32_t> left;
+    uint64_t no_reason = 0, bad_reason = 0;
+    auto get_id = [&](const uint32_t id, const vector<int>& c) {
+        if (!id_of.at(id)) id_of[id] = p.find(c);
+        return id_of[id];
+    };
+    auto search = [&](const uint32_t id, const int max_confl, const bool use_defs = true) {
+        bool unknown;
+        id_of[id] = p.prove(cl, max_confl, unknown, use_defs);
+        return id_of[id] != 0;
+    };
+    for (size_t i = log.num_deletions(); i-- > 0;) {
+        log.get_deletion(i, del);
+        if (del.kind == 'r') continue;
+        log.get_clause(del.id, cl);
+        if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
+        if (!del.implied_by.empty()) {
+            if (cls.size() < del.implied_by.size()) cls.resize(del.implied_by.size());
+            hints.clear();
+            for (const auto& h : del.implied_by) {
+                auto& c = cls[hints.size()];
+                log.get_clause(h, c);
+                const uint64_t id = get_id(h, c);
+                if (id) hints.push_back({&c, id});
+            }
+            if ((id_of[del.id] = p.replay(cl, hints))) { written(); continue; }
+            bad_reason++;
+        } else no_reason++;
+        if (!search(del.id, 0) && !(del.kind == 'd' && search(del.id, 1000, false)) && !search(del.id, 100)) left.push_back(del.id);
+        written();
+    }
+    const size_t hard = left.size();
+    std::erase_if(left, [&](const uint32_t id) { log.get_clause(id, cl); return search(id, 0) || search(id, 1000); });
+    const auto& s = p.get_stats();
+    verb_print(1, "[certify] log " << log_file.fname << " removed: " << log.num_deletions() << " no reason: " << no_reason
+        << " not by its reason: " << bad_reason << " hard: " << hard << " left: " << left.size() << " -- there: " << s.given << " from the log: " << s.replayed
+        << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+}
+
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
         const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change) {
+    struct RemoveLogs {
+        ~RemoveLogs() { if (logs) { for (const auto& l : logs->logs) remove(l.fname.c_str()); logs->logs.clear(); } }
+        std::shared_ptr<CertifyLogs> logs;
+    } remove_logs{conf.certify_logs};
     const double start = cpuTime();
     if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
@@ -522,7 +708,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         }
         const auto& s = p.get_stats();
         verb_print(1, "[certify] " << what << " there: " << s.given << " by propagation: " << s.propagated
-            << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+            << " (near: " << s.near << " cases: " << s.split << ") from the log: " << s.replayed << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
         return ids;
     };
     auto put_ids = [&](const char kind, const vector<uint64_t>& ids) {
@@ -646,7 +832,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     {
         ImpliedProver p(out, output.num_vars);
         for (const auto& cl : output.r.cls) p.add_given(cl);
-        for (const auto& cl : def_cls) p.add_given(cl);
+        for (const auto& cl : def_cls) p.add_given(cl, std::abs(cl[0]));
+        const int first_node = nv + 2;
+        for (size_t i = 0; i < output.r.def_nodes.size(); i++) p.add_gate(first_node + (int)i, output.r.def_nodes[i].first, output.r.def_nodes[i].second);
+        for (const auto& [v, l] : output.r.defs) p.add_def(v, l);
+        if (conf.certify_logs && !unsat) for (auto l = conf.certify_logs->logs.rbegin(); l != conf.certify_logs->logs.rend(); ++l)
+            replay_log(p, *l, conf, [&] { if (out.size() > (1U << 20)) flush(); });
         const auto ids = prove_all(p, in, "clause of the input");
         if (!err.empty()) return false;
         put_ids('i', ids);

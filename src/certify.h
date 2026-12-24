@@ -44,13 +44,23 @@ public:
     ImpliedProver(const ImpliedProver&) = delete;
     ImpliedProver& operator=(const ImpliedProver&) = delete;
 
-    // It gets the next ID
-    void add_given(std::vector<int> cl);
+    // It gets the next ID. gate: the clause is part of the definition of this variable
+    void add_given(std::vector<int> cl, int gate = 0);
+    // var is the AND of a and b, or is lit: which cases to look at if propagation is not enough
+    void add_gate(int var, int a, int b) { gates[var] = {a, b, ++num_gates}; }
+    void add_def(int var, int lit) { gates[var] = {lit, 0, ++num_gates}; }
     // ID of the clause, 0 if it does not follow, or, with unknown set, if it needs more than max_confl conflicts.
-    // max_confl 0: only propagation, < 0: no limit
-    uint64_t prove(std::vector<int> cl, int max_confl, bool& unknown);
+    // max_confl 0: only propagation and a few cases of the definitions, < 0: no limit
+    // use_defs: search in the definitions, too
+    uint64_t prove(std::vector<int> cl, int max_confl, bool& unknown, bool use_defs = true);
 
-    struct Stats { uint64_t given = 0, propagated = 0, solved = 0; };
+    // Clauses that are already proved, with their IDs
+    struct Hint { const std::vector<int>* cl; uint64_t id; };
+    // cl by unit propagation over the hints, in this order. Those that do not help are dropped. 0 if it does not work
+    uint64_t replay(std::vector<int> cl, const std::vector<Hint>& hints);
+    [[nodiscard]] uint64_t find(std::vector<int> cl) const; // 0 if it is not there
+
+    struct Stats { uint64_t given = 0, propagated = 0, solved = 0, replayed = 0, split = 0, near = 0; };
     [[nodiscard]] const Stats& get_stats() const { return stats; }
 
 private:
@@ -58,15 +68,24 @@ private:
     struct Cl { size_t start; uint32_t size; uint64_t id; };
     struct Watch { uint32_t cl; int blocker; };
     struct ClauseHash { size_t operator()(const std::vector<int>& cl) const; };
+    struct Gate { int a = 0, b = 0; uint32_t order = 0; };
+    struct Given { std::vector<int> cl; uint64_t id; int gate; };
     static constexpr uint32_t no_reason = UINT32_MAX;
 
     static size_t idx(const int l) { return 2 * (size_t)std::abs(l) + (l < 0); }
     [[nodiscard]] int val(const int l) const { return l > 0 ? vals[l] : -vals[-l]; }
     static bool normalize(std::vector<int>& cl); // false: always true
-    void attach(const std::vector<int>& cl, uint64_t id);
+    void attach(const std::vector<int>& cl, uint64_t id, int gate = 0);
     void enqueue(int l, uint32_t reason);
     uint32_t propagate(); // the false clause, or no_reason
+    void undo(size_t to);
+    [[nodiscard]] int find_split(const std::vector<int>& cl) const;
+    // The false clause, once the literals of cl are false. Adds a step for each case that is closed
+    uint32_t refute(std::vector<int>& cl, int& max_splits);
+    void set_near(const std::vector<int>& cl);
+    [[nodiscard]] std::vector<uint64_t> hints_by_cases(std::vector<int>& cl); // none if this is not enough
     void propagate_top();
+    void attach_given();
     uint64_t write_step(const std::vector<int>& cl, const std::vector<uint64_t>& hints);
     [[nodiscard]] std::vector<uint64_t> hints_of(uint32_t confl, const std::vector<int>& cl);
 
@@ -80,12 +99,20 @@ private:
     std::vector<int8_t> vals;
     std::vector<uint32_t> reason, trail_pos;
     std::vector<uint64_t> unit_id; // of the variables set without assumptions
+    std::vector<int8_t> replay_vals;
+    std::vector<Gate> gates; // by variable, a 0: none, b 0: it is a
+    uint32_t num_gates = 0;
+    std::vector<int> gate_of; // by clause
+    // If only_near, the definitions of other variables than those of the clause are left out: they are most of the work
+    bool only_near = false;
+    std::vector<uint32_t> near;
+    uint32_t near_now = 0;
     std::vector<char> seen;
     std::vector<int> trail;
     size_t qhead = 0;
     std::unordered_map<std::vector<int>, uint64_t, ClauseHash> have;
-    std::vector<std::pair<std::vector<int>, uint64_t>> given;
-    std::unique_ptr<CadicalProver> cadical;
+    std::vector<Given> given;
+    std::unique_ptr<CadicalProver> cadical, cadical_no_defs;
 };
 
 struct IndepChange {

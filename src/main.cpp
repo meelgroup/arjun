@@ -819,6 +819,7 @@ void do_certify() {
     cnf.set_orig_clauses(input.get_clauses());
     cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
     if (sat) {
+        arjun->set_certify_log(certify_file);
         auto sc = simp_conf;
         sc.keep_empty_sampl = true;
         for (int i = 0; i < do_puura; i++) cnf = arjun->standalone_get_simplified_cnf(cnf, sc);

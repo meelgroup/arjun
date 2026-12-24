@@ -26,6 +26,7 @@
 
 #include <cryptominisat5/cryptominisat.h>
 #include "config.h"
+#include "cms_log.h"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -39,7 +40,7 @@ public:
     Puura(const Config& _conf);
     ~Puura();
 
-    [[nodiscard]] std::unique_ptr<CMSat::SATSolver> fill_solver(const ArjunNS::SimplifiedCNF& cnf) const;
+    [[nodiscard]] std::unique_ptr<CMSat::SATSolver> fill_solver(const ArjunNS::SimplifiedCNF& cnf, FILE* log = nullptr) const;
     ArjunNS::SimplifiedCNF get_fully_simplified_renumbered_cnf(
         const ArjunNS::SimplifiedCNF& cnf, const ArjunNS::SimpConf simp_conf);
     void run_sbva(ArjunNS::SimplifiedCNF& orig,

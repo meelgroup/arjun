@@ -25,9 +25,12 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace ArjunInt {
+
+struct CertifyLogs;
 
 struct Config {
     int verb = 1;
@@ -66,6 +69,7 @@ struct Config {
     // If set, dump guess AIGs at each restart to <prefix>-restart<N>.aig/.v.
     std::string dump_restart_aig;
     uint32_t seed = 42;
+    std::shared_ptr<CertifyLogs> certify_logs; // if set, Puura adds the log of CMS
 };
 
 }
