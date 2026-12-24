@@ -39,14 +39,14 @@
 using namespace ArjunInt;
 using std::vector;
 
-CmsLog::CmsLog(const CertifyLogs::Log& log) : orig(log.orig) {
+MappedFile::MappedFile(const std::string& fname) {
 #ifdef _WIN32
-    std::ifstream f(log.fname, std::ios::binary);
+    std::ifstream f(fname, std::ios::binary);
     content.assign(std::istreambuf_iterator<char>(f), {});
     data = content.data();
     size = content.size();
 #else
-    const int fd = open(log.fname.c_str(), O_RDONLY);
+    const int fd = open(fname.c_str(), O_RDONLY);
     if (fd < 0) return;
     struct stat st{};
     if (fstat(fd, &st) == 0 && st.st_size > 0) {
@@ -58,16 +58,15 @@ CmsLog::CmsLog(const CertifyLogs::Log& log) : orig(log.orig) {
     }
     close(fd);
 #endif
-    if (data) index();
 }
 
-CmsLog::~CmsLog() {
+MappedFile::~MappedFile() {
 #ifndef _WIN32
     if (data) munmap(const_cast<unsigned char*>(data), size);
 #endif
 }
 
-uint64_t CmsLog::number(size_t& at) const {
+uint64_t MappedFile::number(size_t& at) const {
     uint64_t n = 0;
     for (int shift = 0; at < size; shift += 7) {
         const unsigned char c = data[at++];
@@ -77,7 +76,13 @@ uint64_t CmsLog::number(size_t& at) const {
     return n;
 }
 
+CmsLog::CmsLog(const CertifyLogs::Log& log) : orig(log.orig), file(log.fname) {
+    if (file.data) index();
+}
+
 void CmsLog::index() {
+    const auto* data = file.data;
+    const size_t size = file.size;
     for (size_t at = 0; at < size;) {
         const size_t start = at;
         char kind = data[at++];
@@ -111,7 +116,7 @@ void CmsLog::index() {
 
 void CmsLog::get_deletion(const size_t i, Deletion& del) const {
     size_t at = deletion_at[i];
-    del.kind = data[at++];
+    del.kind = file.data[at++];
     del.id = number(at) / 2;
     skip_list(at);
     del.implied_by.clear();

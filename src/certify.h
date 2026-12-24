@@ -26,6 +26,8 @@
 
 #include "arjun.h"
 #include "config.h"
+#include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -37,9 +39,33 @@ struct CadicalProver;
 
 // Proves clauses from a set of them, each by unit propagation if that is enough, otherwise with CaDiCaL. Writes the
 // steps as LRAT text. Literals are as in DIMACS.
+// The steps of one part of the proof, in a file: only at its end it is known which of them are needed
+class StepLog {
+public:
+    explicit StepLog(std::string fname);
+    ~StepLog();
+    StepLog(const StepLog&) = delete;
+    StepLog& operator=(const StepLog&) = delete;
+
+    void add(uint64_t id, const std::vector<int>& cl, const std::vector<uint64_t>& hints);
+    // Appends to out the steps that ids need, with new IDs, also in ids, then forgets all. written: called after each.
+    // False if the file does not work
+    [[nodiscard]] bool finish(std::string& out, std::vector<uint64_t>& ids, const std::function<void()>& written);
+
+private:
+    void put(uint64_t n);
+
+    std::string fname;
+    FILE* file = nullptr;
+    std::string buf;
+    uint64_t size = 0;
+    uint64_t first_id = 0;
+    std::vector<uint64_t> step_at;
+};
+
 class ImpliedProver {
 public:
-    ImpliedProver(std::string& out, uint32_t num_vars);
+    ImpliedProver(StepLog& steps, uint32_t num_vars);
     ~ImpliedProver();
     ImpliedProver(const ImpliedProver&) = delete;
     ImpliedProver& operator=(const ImpliedProver&) = delete;
@@ -89,7 +115,7 @@ private:
     uint64_t write_step(const std::vector<int>& cl, const std::vector<uint64_t>& hints);
     [[nodiscard]] std::vector<uint64_t> hints_of(uint32_t confl, const std::vector<int>& cl);
 
-    std::string& out;
+    StepLog& steps;
     Stats stats;
     uint64_t next_id = 1;
     uint64_t empty_id = 0;

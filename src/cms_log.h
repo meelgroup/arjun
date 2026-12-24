@@ -33,6 +33,24 @@
 
 namespace ArjunInt {
 
+// A file that can be too large for the memory, to read
+class MappedFile {
+public:
+    explicit MappedFile(const std::string& fname);
+    ~MappedFile();
+    MappedFile(const MappedFile&) = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+
+    [[nodiscard]] uint64_t number(size_t& at) const; // 7 bits in each byte, the lowest first
+
+    const unsigned char* data = nullptr; // none if it is empty or cannot be read
+    size_t size = 0;
+#ifdef _WIN32
+private:
+    std::vector<unsigned char> content;
+#endif
+};
+
 // The logs that CMS writes during Puura, one for each run. They are read by write_certificate(), which deletes them
 struct CertifyLogs {
     struct Log {
@@ -48,9 +66,6 @@ struct CertifyLogs {
 class CmsLog {
 public:
     explicit CmsLog(const CertifyLogs::Log& log);
-    ~CmsLog();
-    CmsLog(const CmsLog&) = delete;
-    CmsLog& operator=(const CmsLog&) = delete;
 
     struct Deletion { char kind; uint32_t id; std::vector<uint32_t> implied_by; };
     [[nodiscard]] bool ok() const { return good; }
@@ -63,19 +78,15 @@ public:
     void get_lemma(uint32_t id, std::vector<uint32_t>& implied_by) const;
 
 private:
-    [[nodiscard]] uint64_t number(size_t& at) const;
+    [[nodiscard]] uint64_t number(size_t& at) const { return file.number(at); }
     void skip_list(size_t& at) const { while (number(at)) {} }
     void index();
 
     const std::vector<int>& orig;
-    const unsigned char* data = nullptr;
-    size_t size = 0;
+    MappedFile file;
     bool good = false;
     std::vector<uint64_t> clause_at; // twice the place of the literals, plus 1 if it is a lemma
     std::vector<uint64_t> deletion_at;
-#ifdef _WIN32
-    std::vector<unsigned char> content;
-#endif
 };
 
 }

@@ -49,6 +49,75 @@ static void put(string& out, const int64_t n) {
     out += ' ';
 }
 
+StepLog::StepLog(string _fname) : fname(std::move(_fname)) {}
+StepLog::~StepLog() {
+    if (file) { fclose(file); remove(fname.c_str()); }
+}
+
+void StepLog::put(uint64_t n) {
+    for (; n > 0x7f; n >>= 7) buf += (char)(0x80 | (n & 0x7f));
+    buf += (char)n;
+}
+
+void StepLog::add(const uint64_t id, const vector<int>& cl, const vector<uint64_t>& hints) {
+    if (step_at.empty()) first_id = id;
+    release_assert(id == first_id + step_at.size());
+    step_at.push_back(size + buf.size());
+    put(cl.size());
+    for (const auto& l : cl) put(2 * (uint64_t)std::abs(l) + (l < 0));
+    put(hints.size());
+    for (const auto& h : hints) put(id - h);
+    if (buf.size() < (1U << 20)) return;
+    if (!file) file = fopen(fname.c_str(), "wb");
+    size += buf.size();
+    if (file) fwrite(buf.data(), 1, buf.size(), file);
+    buf.clear();
+}
+
+bool StepLog::finish(string& out, vector<uint64_t>& ids, const std::function<void()>& written) {
+    if (!file) file = fopen(fname.c_str(), "wb");
+    if (!file) return false;
+    fwrite(buf.data(), 1, buf.size(), file);
+    if (fflush(file) || ferror(file)) return false;
+    {
+        const MappedFile in(fname);
+        if (in.size != size + buf.size()) return false;
+        vector<uint64_t> new_id(step_at.size(), 0); // 1: needed, not known yet
+        auto need = [&](const uint64_t id) { if (id >= first_id) new_id[id - first_id] = 1; };
+        if (!step_at.empty()) for (const auto& id : ids) need(id);
+        for (size_t i = step_at.size(); i-- > 0;) {
+            if (!new_id[i]) continue;
+            size_t at = step_at[i];
+            for (uint64_t n = in.number(at); n > 0; n--) (void)in.number(at);
+            for (uint64_t n = in.number(at); n > 0; n--) need(first_id + i - in.number(at));
+        }
+        uint64_t next = first_id;
+        auto now = [&](const uint64_t id) { return id < first_id ? id : new_id[id - first_id]; };
+        for (size_t i = 0; i < step_at.size(); i++) {
+            if (!new_id[i]) continue;
+            new_id[i] = next++;
+            ::put(out, new_id[i]);
+            size_t at = step_at[i];
+            for (uint64_t n = in.number(at); n > 0; n--) {
+                const uint64_t l = in.number(at);
+                ::put(out, l & 1 ? -(int64_t)(l / 2) : (int64_t)(l / 2));
+            }
+            out += "0 ";
+            for (uint64_t n = in.number(at); n > 0; n--) ::put(out, now(first_id + i - in.number(at)));
+            out += "0\n";
+            written();
+        }
+        if (!step_at.empty()) for (auto& id : ids) id = now(id);
+    }
+    fclose(file);
+    file = nullptr;
+    remove(fname.c_str());
+    buf.clear();
+    step_at.clear();
+    size = 0;
+    return true;
+}
+
 // Keeps what CaDiCaL derives, and writes only what a proved clause needs
 struct ArjunInt::CadicalProver : CaDiCaL::Tracer {
     struct Step { uint64_t id = 0; vector<int> cl; vector<int64_t> hints; };
@@ -121,7 +190,7 @@ private:
     vector<int64_t> conclusion;
 };
 
-ImpliedProver::ImpliedProver(string& _out, const uint32_t num_vars) : out(_out), watches(2 * ((size_t)num_vars + 1)),
+ImpliedProver::ImpliedProver(StepLog& _steps, const uint32_t num_vars) : steps(_steps), watches(2 * ((size_t)num_vars + 1)),
     vals(num_vars + 1, 0), reason(num_vars + 1, no_reason), trail_pos(num_vars + 1, 0), unit_id(num_vars + 1, 0),
     gates(num_vars + 1), near(num_vars + 1, 0), seen(num_vars + 1, 0) {}
 ImpliedProver::~ImpliedProver() = default;
@@ -141,11 +210,7 @@ bool ImpliedProver::normalize(vector<int>& cl) {
 
 uint64_t ImpliedProver::write_step(const vector<int>& cl, const vector<uint64_t>& hints) {
     const uint64_t id = next_id++;
-    put(out, id);
-    for (const auto& l : cl) put(out, l);
-    out += "0 ";
-    for (const auto& h : hints) put(out, h);
-    out += "0\n";
+    steps.add(id, cl, hints);
     return id;
 }
 
@@ -609,7 +674,7 @@ vector<vector<int>> Output::write_defs(string& out) {
 
 // What the log of CMS says about the clauses it removed, from the end: they follow from those that are there later. Those
 // without a reason: from the definitions, or it is a pass that does not log. Leaves out what it cannot prove quickly
-static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const Config& conf, const std::function<void()>& written) {
+static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const Config& conf) {
     const double start = cpuTime();
     const CmsLog log(log_file);
     if (!log.ok()) { verb_print(1, "[certify] WARNING: the log " << log_file.fname << " is not usable"); return; }
@@ -618,6 +683,7 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
     vector<ImpliedProver::Hint> hints;
     vector<int> cl;
     CmsLog::Deletion del;
+    constexpr size_t long_reason = 50;
     vector<uint32_t> left;
     uint64_t no_reason = 0, bad_reason = 0, lemmas = 0;
     auto get_id = [&](const uint32_t id, const vector<int>& c) {
@@ -654,7 +720,6 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
             log.get_clause(id, lemma);
             id_of[id] = replay(lemma_ids, lemma);
             lemmas++;
-            written();
         }
     };
     auto search = [&](const uint32_t id, const int max_confl, const bool use_defs = true) {
@@ -668,12 +733,13 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
         log.get_clause(del.id, cl);
         if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
         if (!del.implied_by.empty()) {
+            // CMS had other clauses when it removed this one: from the output there is often a far shorter way
+            if (del.implied_by.size() > long_reason && search(del.id, 0)) continue;
             add_lemmas(del.implied_by);
-            if ((id_of[del.id] = replay(del.implied_by, cl))) { written(); continue; }
+            if ((id_of[del.id] = replay(del.implied_by, cl))) continue;
             bad_reason++;
         } else no_reason++;
         if (!search(del.id, 0) && !(del.kind == 'd' && search(del.id, 1000, false)) && !search(del.id, 100)) left.push_back(del.id);
-        written();
     }
     const size_t hard = left.size();
     std::erase_if(left, [&](const uint32_t id) { log.get_clause(id, cl); return search(id, 0) || search(id, 1000); });
@@ -696,6 +762,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     std::ofstream f(fname, std::ios::binary);
     string out = "arjun 1\n";
     auto flush = [&] { f.write(out.data(), out.size()); out.clear(); };
+    StepLog steps(fname + ".steps");
 
     vector<vector<int>> in;
     for (const auto& cl : input) {
@@ -727,7 +794,6 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
                     for (const auto& l : cls[i]) err += " " + std::to_string(l);
                     return vector<uint64_t>();
                 }
-                if (out.size() > (1U << 20)) flush();
             }
             order = std::move(left);
             verb_print(2, "[certify] " << what << " max confl: " << max_confl << " left: " << order.size() << "/" << before
@@ -739,12 +805,15 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             << " (near: " << s.near << " cases: " << s.split << ") from the log: " << s.replayed << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
         return ids;
     };
-    auto put_ids = [&](const char kind, const vector<uint64_t>& ids) {
+    // the end of a part: its steps, and the IDs of what it had to show
+    auto put_ids = [&](const char kind, vector<uint64_t> ids) {
+        if (!steps.finish(out, ids, [&] { if (out.size() > (1U << 20)) flush(); })) { err = "cannot write " + fname + ".steps"; return false; }
         out += kind;
         out += ' ';
         put(out, ids.size());
         for (const auto& id : ids) put(out, id);
         out += '\n';
+        return true;
     };
 
     const int nv = (int)cnf.get_orig_num_vars();
@@ -761,7 +830,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         put(out, to.size());
         for (const auto& v : to) put(out, v);
         out += '\n';
-        ImpliedProver p(out, 2 * nv + 1);
+        ImpliedProver p(steps, 2 * nv + 1);
         for (const auto& cl : f_cls) p.add_given(cl);
         for (auto cl : f_cls) {
             for (auto& l : cl) if (!small.count(std::abs(l))) l += l > 0 ? nv + 1 : -(nv + 1);
@@ -780,8 +849,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         for (const auto& [_, at] : place) add(at);
         const auto ids = prove_all(p, equal, what, order);
         if (!err.empty()) return false;
-        put_ids('e', ids);
-        return true;
+        return put_ids('e', ids);
     };
     auto to_set = [](const auto& vars) { std::set<int> s; for (const auto& v : vars) s.insert((int)v + 1); return s; };
 
@@ -827,7 +895,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
                 for (const auto& v : classes[i]) { put(out, v); cls_of[v] = i + 1; }
                 out += "0\n";
             }
-            ImpliedProver p(out, nv);
+            ImpliedProver p(steps, nv);
             for (const auto& cl : in) p.add_given(cl);
             vector<vector<int>> flipped;
             for (const auto& cl : in) {
@@ -844,31 +912,31 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             }
             const auto ids = prove_all(p, flipped, "clause with a free variable flipped");
             if (!err.empty()) return false;
-            put_ids('e', ids);
+            if (!put_ids('e', ids)) return false;
         }
     }
 
     {
-        ImpliedProver p(out, cnf.get_orig_num_vars());
+        ImpliedProver p(steps, cnf.get_orig_num_vars());
         for (const auto& cl : in) p.add_given(cl);
         const auto ids = prove_all(p, output.r.cls, "clause of the output");
         if (!err.empty()) return false;
-        put_ids('o', ids);
+        if (!put_ids('o', ids)) return false;
     }
     const auto def_cls = output.write_defs(out);
     if (certified) *certified = output.r;
     {
-        ImpliedProver p(out, output.num_vars);
+        ImpliedProver p(steps, output.num_vars);
         for (const auto& cl : output.r.cls) p.add_given(cl);
         for (const auto& cl : def_cls) p.add_given(cl, std::abs(cl[0]));
         const int first_node = nv + 2;
         for (size_t i = 0; i < output.r.def_nodes.size(); i++) p.add_gate(first_node + (int)i, output.r.def_nodes[i].first, output.r.def_nodes[i].second);
         for (const auto& [v, l] : output.r.defs) p.add_def(v, l);
         if (conf.certify_logs && !unsat) for (auto l = conf.certify_logs->logs.rbegin(); l != conf.certify_logs->logs.rend(); ++l)
-            replay_log(p, *l, conf, [&] { if (out.size() > (1U << 20)) flush(); });
+            replay_log(p, *l, conf);
         const auto ids = prove_all(p, in, "clause of the input");
         if (!err.empty()) return false;
-        put_ids('i', ids);
+        if (!put_ids('i', ids)) return false;
     }
     if (!unsat) {
         const auto indep = to_set(cnf.get_orig_sampl_vars());

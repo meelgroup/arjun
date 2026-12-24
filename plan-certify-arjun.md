@@ -155,7 +155,10 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      as `l` lines, and each removed clause has its IDs. Arjun only derives the learnt clauses that a removal needs.
      Of the 135,517 removals of `mc2024_track3_152`, 53 are still searched for: clauses of eliminated variables.
    - `[done]` `ganak --compile --certify` lets Arjun log too.
-   - `[todo]` Only keep the steps that the input needs: the proofs are up to 5 times larger with the log.
+   - `[done]` Smaller proofs. The steps of each part go to a file next to the proof, and only those that its last line needs are
+     copied from there. For a removed clause with a long chain, first see if it follows by propagation from what is there already:
+     750 such chains were most of the proof of `g24_021`. `mc2024_track3_092` 22.1 MB -> 14.8 MB, `mc2024_track3_152` 21.2 -> 15.5,
+     `g24_021` 5.7 -> 1.3.
    - `[todo]` CadiBack: only for the forward direction, the backward one does not need it. Units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
    - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CMS first.
