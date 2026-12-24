@@ -1,0 +1,9 @@
+c 1 is true, 2 is false
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: %accepts '2^1 * count of the output on 0 variables' %s %t.pf
+p cnf 4 4
+1 0
+-1 -2 0
+2 3 4 0
+-3 -4 0
+c p show 1 2 3 4 0

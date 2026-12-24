@@ -220,6 +220,7 @@ half of its brummayer CNFs give coverdrop components to drop or replace.
 
 For changes to Puura or `certify.cpp`, also `../count_fuzzer/fuzz.py --preprocess-only --proof`, 16 wide: the
 proofs of `arjun --certify`, checked by `certify --arjun` of `../ganak/lean`. Without `--proof` it compares counts too.
+`tests/certify/*.cnf` are `lit` tests of it (ctest `test-certify`), cmake needs `CERTIFY_EXECUTABLE` for them to check the proofs.
 
 All must pass before reporting a change as complete.
 

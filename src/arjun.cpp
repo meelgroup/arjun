@@ -185,6 +185,12 @@ DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector
     return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified);
 }
 
+DLL_PUBLIC bool Arjun::standalone_certify_indep(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
+        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err) {
+    const IndepChange change{sampl, minimized};
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change);
+}
+
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {
     Autarky autarky(arjdata->conf);
     autarky.find_autarkies(cnf);

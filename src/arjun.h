@@ -2198,6 +2198,7 @@ public:
         std::vector<std::pair<CMSat::Lit, CMSat::Lit>> eq_lits;
         std::vector<CMSat::Lit> backbone;
         std::vector<uint32_t> free_vars;
+        std::vector<uint32_t> dropped; // by the backward pass, in this order: each is determined by what was left then
     };
 
     /// Standalone functions
@@ -2242,6 +2243,11 @@ public:
     };
     bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
         const std::string& fname, std::string& err, Certified* certified = nullptr);
+    // Also that the changes of the projection are right. input has the projection sampl, minimized is what
+    // standalone_minimize_indep_info() did to it, and cnf was made from input with the sampling set that this gave.
+    // The opt sampling set of cnf is certified too: it can come from standalone_extend_sampl_set()
+    bool standalone_certify_indep(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
+        const std::vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err);
 
     //Set config
     void set_verb(uint32_t verb);

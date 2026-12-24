@@ -1,0 +1,7 @@
+c 3, 4 and 5 are in no clause, 5 is not in the projection
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: grep -q '^f ' %t.pf
+c RUN: %accepts '2^2 * count of the output on 2 variables' %s %t.pf
+p cnf 5 1
+1 2 0
+c p show 1 2 3 4 0

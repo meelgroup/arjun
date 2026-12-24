@@ -421,6 +421,7 @@ void Backward::backward_round() {
         for(const auto& var: non_indep_vars) {
             assert(var < orig_num_vars);
             unknown_set[var] = 0;
+            dropped.push_back(var);
             not_indep++;
         }
         quick_pop_ok = false;

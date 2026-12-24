@@ -172,5 +172,6 @@ ArjunNS::Arjun::IndepInfo Minimize::run_minimize_info(ArjunNS::SimplifiedCNF& cn
     std::erase_if(info.backbone, pred);
 
     info.free_vars = empty_sampling_vars;
+    info.dropped = dropped;
     return info;
 }

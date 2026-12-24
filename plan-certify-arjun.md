@@ -17,12 +17,12 @@ each y in Y-Z.
 |---|---|---|
 | Forward | F ⇒ ∃Z. G | LRAT: BVE resolvents, units, equivalences, vivified clauses are all implied. Deletions are free. Autarky needs a witness that does not touch X |
 | Backward | G ∧ (y = f_y) ⇒ F | LRAT, one lemma per clause of F with a defined variable |
-| Extension | vars Ganak branches on outside X are functions of X | Padoa proof; first version: no extension |
+| Projection | X can be made smaller or larger first: what changes is a function of the rest | Padoa proof; first version: X stays |
 
 With Ganak's proof that the circuit is equivalent to G, the circuit has the projected models of F, and the
 definitions extend each of its models to one of F.
 
-### Normal counting
+### Counting, and changes of the projection
 
 State: clauses F, sets S ⊆ O, number k. Every variable of O is a function of S in F. Invariant:
 count of the input = 2^k * (number of models of F projected on O).
@@ -36,9 +36,9 @@ count of the input = 2^k * (number of models of F projected on O).
 | drop x from S | Padoa: two models that agree on S-x agree on x | minimize, gates |
 | add x to O | Padoa: two models that agree on S agree on x | extend |
 | drop x from O-S | none | BVE of such a variable |
-| remove x from S and O, k+1 | x is in no clause | empties |
+| remove x from S and O, k+1 | x, with those equivalent to it, can be flipped in each model, by LRAT. In no clause: nothing to show | empties |
 
-- The Padoa steps come in an order, each relative to what is left. Otherwise x could be removed because of y, and y because
+- The Padoa steps of one change are all relative to the smaller set. Otherwise x could be removed because of y, and y because
   of x.
 - A clause can only be dropped with a proof from the clauses that stay, never from lemmas that were derived from it.
 - Later, weights: merge equivalent variables (product), units, zero weights, w(x)+w(-x) for empties.
@@ -119,12 +119,23 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      the count of the input and the definitions. Works: `standalone_certify()` gives Ganak the output, the equivalent
      variables and the definitions as they are in the proof, Ganak's proof uses them, and `compiled` in Lean combines the two.
      4,727 fuzzer tests passed. Left: Ganak's side is on a branch of its own, to merge once its certificates have settled.
-2. `[wip]` Autarky and extension with `--compile`.
+2. `[wip]` Autarky with `--compile`.
    - `[done]` Autarky, `arjun --certify --autarky 1`. No witness rule needed: it sets no variable of X, and F still implies the
      clauses that it does not satisfy. Its values are definitions y = constant. Fuzzed: 456 proofs with autarkies.
-   - `[todo]` The same through Ganak: the variables are still in the CNF there, `standalone_certify()` refuses it.
-   - `[todo]` Extension (Padoa): changes only what Ganak branches on, so it belongs to the circuit's proof.
-3. `[todo]` Normal counting: minimize and empties, then SBVA and cover-drop.
+   - `[todo]` When Ganak calls it: `ganak --compile --certify` skips autarky and extension, `standalone_certify()` refuses the
+     variables that autarky leaves in the CNF.
+3. `[wip]` Minimization, free variables and extension of the independent support, for counting and for circuits.
+   - `[done]` `arjun --certify`. One rule for a new projection, smaller or larger, with one refutation per variable over two
+     copies of the CNF, and one for free variables. All variables are shown from the smaller set at once, so no order is
+     needed. In Lean: `Certified.count`. `--backward 0` and `--extend 0` switch them off.
+   - `[todo]` Through Ganak, its count.
+   - `[todo]` Through Ganak, `--compile`: it does not minimize there now. The dropped variables are functions of the others, and
+     the proof has their definitions already. A free variable needs both values in the circuit, x or not x, with its
+     equivalent variables defined by it, where the proof now has a constant and a factor of 2. `compiled` in Lean has to
+     take changes of the projection.
+   - `[wip]` Speed: of 19 competition CNFs 11 are certified in 50 s, 7 do not get through Arjun's own passes in that time.
+     `mc2024_track1_140` takes 2.6 s without minimization and extension, and over 55 s with them, all of it for the proof.
+   - `[todo]` SBVA and cover-drop.
 4. `[todo]` Proof logging, where proving again is too slow:
    - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
@@ -134,6 +145,13 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
    - `[todo]` Dropping the input's clauses: redundance with the definitions as the witness, then see if the projection can be stated.
    - `[todo]` Decide what cannot be converted (multiplier, weights), and check the converted proofs in the fuzzer.
+
+## Tests
+
+- `tests/certify`: `lit` tests, ctest `test-certify`. Small CNFs, one for each part, and wrong proofs. They need the checker:
+  `-DCERTIFY_EXECUTABLE=.../certify`, by default the one in `../ganak/lean`. Without it, only writing the proofs is tested.
+- `lean/Certify/Test.lean` in Ganak: unit tests of the checker, run by `lake build`. Also that no axioms were added.
+- `../count_fuzzer/fuzz.py --preprocess-only --proof`.
 
 ## Risks
 

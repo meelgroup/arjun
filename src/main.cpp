@@ -793,7 +793,7 @@ struct CertifiedCNF : ArjunNS::SimplifiedCNF {
     }
 };
 
-// The simplification of ganak --compile, with a proof
+// Minimization, simplification and extension, with a proof
 void do_certify() {
     CertifiedCNF input(fg);
     input.set_need_aig();
@@ -803,17 +803,31 @@ void do_certify() {
         exit(EXIT_FAILURE);
     }
     ArjunNS::SimplifiedCNF cnf = input;
-    cnf.set_orig_clauses(cnf.get_clauses());
-    cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
     const bool sat = is_sat(cnf);
+    ArjunNS::Arjun::IndepInfo minimized;
+    if (sat && do_backward) {
+        auto min_cnf = cnf;
+        minimized = arjun->standalone_minimize_indep_info(min_cnf, iconf, false);
+        auto factor = fg->one();
+        for (size_t i = 0; i < minimized.free_vars.size(); i++) *factor += *factor;
+        release_assert(*factor == *min_cnf.get_multiplier_weight());
+        auto cls = min_cnf.get_clauses();
+        cnf.set_all_clauses(std::move(cls), {});
+        cnf.set_sampl_vars(min_cnf.get_sampl_vars(), true);
+        cnf.set_opt_sampl_vars(min_cnf.get_sampl_vars());
+    }
+    cnf.set_orig_clauses(input.get_clauses());
+    cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
     if (sat) {
         auto sc = simp_conf;
         sc.keep_empty_sampl = true;
         for (int i = 0; i < do_puura; i++) cnf = arjun->standalone_get_simplified_cnf(cnf, sc);
         if (etof_conf.do_autarky) arjun->standalone_autarky(cnf);
+        if (etof_conf.do_extend_indep && cnf.get_opt_sampl_vars().size() != cnf.nVars())
+            arjun->standalone_extend_sampl_set(cnf, iconf);
     }
     std::string err;
-    if (!arjun->standalone_certify(cnf, input.in_file, !sat, certify_file, err)) {
+    if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, certify_file, err)) {
         cout << "ERROR: --certify: " << err << endl;
         exit(EXIT_FAILURE);
     }

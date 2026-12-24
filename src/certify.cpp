@@ -470,7 +470,7 @@ vector<vector<int>> Output::write_defs(string& out) {
 }
 
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
-        const string& fname, const Config& conf, string& err, Arjun::Certified* certified) {
+        const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change) {
     const double start = cpuTime();
     if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
@@ -487,10 +487,11 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     }
 
     // the short ones first, they help with the others
-    auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what) {
-        vector<uint32_t> order;
-        for (uint32_t i = 0; i < cls.size(); i++) order.push_back(i);
-        std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cls[a].size() < cls[b].size(); });
+    auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what, vector<uint32_t> order = {}) {
+        if (order.empty()) {
+            for (uint32_t i = 0; i < cls.size(); i++) order.push_back(i);
+            std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cls[a].size() < cls[b].size(); });
+        }
         vector<uint64_t> ids(cls.size(), 0);
         for (const auto& i : order) {
             const auto& cl = cls[i];
@@ -516,6 +517,107 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         out += '\n';
     };
 
+    const int nv = (int)cnf.get_orig_num_vars();
+    // The projection becomes `to`, a subset of `from` or a superset: two copies of the CNF that share the smaller one agree
+    // on the larger one. first: of the others, those to prove first, in this order
+    auto change_proj = [&](const vector<vector<int>>& f_cls, const std::set<int>& from, const std::set<int>& to, const vector<int>& first,
+            const char* what) {
+        if (from == to) return true;
+        const bool shrink = std::includes(from.begin(), from.end(), to.begin(), to.end());
+        const auto& small = shrink ? to : from;
+        const auto& big = shrink ? from : to;
+        release_assert(std::includes(big.begin(), big.end(), small.begin(), small.end()));
+        out += "q ";
+        put(out, to.size());
+        for (const auto& v : to) put(out, v);
+        out += '\n';
+        ImpliedProver p(out, 2 * nv + 1);
+        for (const auto& cl : f_cls) p.add_given(cl);
+        for (auto cl : f_cls) {
+            for (auto& l : cl) if (!small.count(std::abs(l))) l += l > 0 ? nv + 1 : -(nv + 1);
+            p.add_given(std::move(cl));
+        }
+        vector<vector<int>> equal;
+        std::map<int, uint32_t> place;
+        for (const auto& v : big) if (!small.count(v)) {
+            place[v] = equal.size();
+            equal.push_back({-v, nv + 1 + v});
+            equal.push_back({v, -(nv + 1 + v)});
+        }
+        vector<uint32_t> order;
+        auto add = [&](const uint32_t at) { order.push_back(at); order.push_back(at + 1); };
+        for (const auto& v : first) if (const auto it = place.find(v); it != place.end()) { add(it->second); place.erase(it); }
+        for (const auto& [_, at] : place) add(at);
+        const auto ids = prove_all(p, equal, what, order);
+        if (!err.empty()) return false;
+        put_ids('e', ids);
+        return true;
+    };
+    auto to_set = [](const auto& vars) { std::set<int> s; for (const auto& v : vars) s.insert((int)v + 1); return s; };
+
+    if (change && !unsat) {
+        const auto& m = change->minimized;
+        const auto orig = to_set(change->sampl);
+        const auto indep = to_set(cnf.get_orig_sampl_vars());
+
+        // The free variables flip together with those that are equivalent to them
+        std::map<uint32_t, uint32_t> parent;
+        auto root = [&](uint32_t v) { while (parent.count(v) && parent[v] != v) v = parent[v]; return v; };
+        for (const auto& [a, b] : m.eq_lits) {
+            const uint32_t x = root(a.var()), y = root(b.var());
+            parent.emplace(a.var(), a.var()); parent.emplace(b.var(), b.var());
+            if (x != y) parent[x] = y;
+        }
+        std::map<uint32_t, vector<int>> members;
+        for (const auto& [v, _] : parent) members[root(v)].push_back((int)v + 1);
+        vector<vector<int>> classes;
+        std::set<uint32_t> done;
+        auto with_free = indep;
+        for (const auto& v : m.free_vars) {
+            if (!done.insert(root(v)).second) { err = "two equivalent free variables"; return false; }
+            auto& c = members[root(v)];
+            if (c.empty()) c.push_back((int)v + 1);
+            const auto x = std::find_if(c.begin(), c.end(), [&](int u) { return orig.count(u); });
+            if (x != c.end()) std::swap(*x, c[0]);
+            with_free.insert(c[0]);
+            classes.push_back(c);
+        }
+
+        auto all = orig;
+        all.insert(with_free.begin(), with_free.end());
+        vector<int> first;
+        for (auto it = m.dropped.rbegin(); it != m.dropped.rend(); ++it) first.push_back((int)*it + 1);
+        if (!change_proj(in, orig, all, {}, "variable added to the projection")) return false;
+        if (!change_proj(in, all, with_free, first, "variable dropped from the projection")) return false;
+
+        if (!classes.empty()) {
+            vector<uint32_t> cls_of(nv + 1, 0);
+            for (uint32_t i = 0; i < classes.size(); i++) {
+                out += "f ";
+                for (const auto& v : classes[i]) { put(out, v); cls_of[v] = i + 1; }
+                out += "0\n";
+            }
+            ImpliedProver p(out, nv);
+            for (const auto& cl : in) p.add_given(cl);
+            vector<vector<int>> flipped;
+            for (const auto& cl : in) {
+                vector<uint32_t> here;
+                for (const auto& l : cl) {
+                    const uint32_t c = cls_of[std::abs(l)];
+                    if (c && std::find(here.begin(), here.end(), c) == here.end()) here.push_back(c);
+                }
+                // the checker has the last one first
+                for (auto it = here.rbegin(); it != here.rend(); ++it) {
+                    flipped.push_back(cl);
+                    for (auto& l : flipped.back()) if (cls_of[std::abs(l)] == *it) l = -l;
+                }
+            }
+            const auto ids = prove_all(p, flipped, "clause with a free variable flipped");
+            if (!err.empty()) return false;
+            put_ids('e', ids);
+        }
+    }
+
     {
         ImpliedProver p(out, cnf.get_orig_num_vars());
         for (const auto& cl : in) p.add_given(cl);
@@ -532,6 +634,13 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         const auto ids = prove_all(p, in, "clause of the input");
         if (!err.empty()) return false;
         put_ids('i', ids);
+    }
+    if (change && !unsat) {
+        const auto indep = to_set(cnf.get_orig_sampl_vars());
+        auto ext = indep;
+        for (const auto& v : cnf.get_opt_sampl_vars())
+            if (!output.r.classes.at(v).empty()) ext.insert(std::abs(output.r.classes[v][0]));
+        if (!change_proj(output.r.cls, indep, ext, {}, "variable of the extension")) return false;
     }
     flush();
     f.close();

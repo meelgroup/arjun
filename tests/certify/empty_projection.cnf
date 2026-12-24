@@ -1,0 +1,8 @@
+c nothing is in the projection
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: %accepts '2^0 * count of the output on 0 variables' %s %t.pf
+p cnf 3 3
+1 2 3 0
+-1 -2 0
+-3 1 0
+c p show 0

@@ -1,0 +1,14 @@
+c no model, not by propagation
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: grep -q '^o 1 ' %t.pf
+c RUN: %accepts '2^0 * count of the output on 2 variables' %s %t.pf
+p cnf 3 8
+1 2 3 0
+1 2 -3 0
+1 -2 3 0
+1 -2 -3 0
+-1 2 3 0
+-1 2 -3 0
+-1 -2 3 0
+-1 -2 -3 0
+c p show 1 2 0
