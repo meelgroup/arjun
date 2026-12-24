@@ -298,7 +298,7 @@ public:
     vector<vector<int>> write_defs(string& out);
 
     string err;
-    vector<vector<int>> cls;
+    Arjun::Certified r;
     uint32_t num_vars;
 
 private:
@@ -315,7 +315,7 @@ private:
 };
 
 Output::Output(const SimplifiedCNF& _cnf, const bool unsat) : num_vars(_cnf.get_orig_num_vars()), cnf(_cnf) {
-    if (unsat) cls.push_back({});
+    if (unsat) r.cls.push_back({});
     else add_classes();
 }
 
@@ -342,22 +342,25 @@ void Output::add_classes() {
                 continue;
             }
         }
-        if (d->type == AIGT::t_const && proj.count(v)) cls.push_back({d.neg ? -(int)v - 1 : (int)v + 1});
+        if (d->type == AIGT::t_const && proj.count(v)) r.cls.push_back({d.neg ? -(int)v - 1 : (int)v + 1});
         else if (proj.count(v)) { err = "projection variable " + std::to_string(v + 1) + " was eliminated"; return; }
         else defs[v].aig = &d;
     }
 
     vector<int> rep(cnf.nVars(), 0);
+    r.classes.resize(cnf.nVars());
     for (auto& [nv, c] : classes) {
         std::sort(c.begin(), c.end(), [&](const Lit a, const Lit b) {
             const bool pa = proj.count(a.var()), pb = proj.count(b.var());
             return pa != pb ? pa : a < b; });
         rep[nv] = to_int(c[0]);
+        r.classes[nv].push_back(rep[nv]);
         for (size_t i = 1; i < c.size(); i++) {
             const int l = to_int(c[i]);
             if (proj.count(c[i].var())) {
-                cls.push_back({-rep[nv], l});
-                cls.push_back({rep[nv], -l});
+                r.cls.push_back({-rep[nv], l});
+                r.cls.push_back({rep[nv], -l});
+                r.classes[nv].push_back(l);
             } else defs[c[i].var()].lit = l > 0 ? rep[nv] : -rep[nv];
         }
     }
@@ -367,7 +370,7 @@ void Output::add_classes() {
             release_assert(rep[l.var()] != 0);
             c.push_back(l.sign() ? -rep[l.var()] : rep[l.var()]);
         }
-        cls.push_back(std::move(c));
+        r.cls.push_back(std::move(c));
     }
 }
 
@@ -386,19 +389,14 @@ void Output::write_def(const uint32_t v, string& out) {
         vector<const aig_lit*> todo{def.aig};
         while (!todo.empty()) {
             const aig_lit& a = *todo.back();
-            if (a->type == AIGT::t_const && !true_lit) {
-                true_lit = ++num_vars;
-                out += "n 0\n";
-                def_cls.push_back({true_lit});
-            }
             if (a->type != AIGT::t_and || node_of.count(a->nid)) { todo.pop_back(); continue; }
             const size_t before = todo.size();
             for (const auto* c : {&a->l, &a->r})
-                if ((*c)->type == AIGT::t_and ? !node_of.count((*c)->nid) : (*c)->type == AIGT::t_const && !true_lit)
-                    todo.push_back(c);
+                if ((*c)->type == AIGT::t_and && !node_of.count((*c)->nid)) todo.push_back(c);
             if (todo.size() > before) continue;
             const int x = node_lit(a->l), y = node_lit(a->r), n = ++num_vars;
             node_of[a->nid] = n;
+            r.def_nodes.emplace_back(x, y);
             out += "n ";
             put(out, x);
             put(out, y);
@@ -411,6 +409,7 @@ void Output::write_def(const uint32_t v, string& out) {
         l = node_lit(*def.aig);
     }
     const int y = (int)v + 1;
+    r.defs.emplace_back(y, l);
     out += "d ";
     put(out, y);
     put(out, l);
@@ -425,6 +424,11 @@ vector<vector<int>> Output::write_defs(string& out) {
     for (const auto& [v, d] : defs) {
         if (d.aig) AIG::get_dependent_vars(*d.aig, uses[v], v);
         else uses[v] = {(uint32_t)std::abs(d.lit) - 1};
+    }
+    if (!defs.empty()) {
+        true_lit = ++num_vars;
+        out += "n 0\n";
+        def_cls.push_back({true_lit});
     }
     std::map<uint32_t, int> state;
     vector<uint32_t> todo;
@@ -447,7 +451,7 @@ vector<vector<int>> Output::write_defs(string& out) {
 }
 
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
-        const string& fname, const Config& conf, string& err) {
+        const string& fname, const Config& conf, string& err, Arjun::Certified* certified) {
     const double start = cpuTime();
     if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
@@ -495,14 +499,15 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     {
         ImpliedProver p(out, cnf.get_orig_num_vars());
         for (const auto& cl : in) p.add_given(cl);
-        const auto ids = prove_all(p, output.cls, "clause of the output");
+        const auto ids = prove_all(p, output.r.cls, "clause of the output");
         if (!err.empty()) return false;
         put_ids('o', ids);
     }
     const auto def_cls = output.write_defs(out);
+    if (certified) *certified = output.r;
     {
         ImpliedProver p(out, output.num_vars);
-        for (const auto& cl : output.cls) p.add_given(cl);
+        for (const auto& cl : output.r.cls) p.add_given(cl);
         for (const auto& cl : def_cls) p.add_given(cl);
         const auto ids = prove_all(p, in, "clause of the input");
         if (!err.empty()) return false;

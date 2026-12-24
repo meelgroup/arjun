@@ -2231,8 +2231,17 @@ public:
     // Writes a proof (spec-certify.md) that cnf and its definitions have the projected models of input: the clauses
     // as they are in the file. unsat: that input has no model, cnf only gives the variables. Not for autarky,
     // extension, weights. False, with the reason in err, if it cannot
+    struct Certified {
+        // The output over the variables of input, as the proof has it. The clauses of cnf are the last ones
+        std::vector<std::vector<int>> cls;
+        // For each variable of cnf its literal in cls, then those of the projection that are equivalent to it
+        std::vector<std::vector<int>> classes;
+        // The definitions. Variable n+1 is true, n+2+i is the AND of the two literals of def_nodes[i]
+        std::vector<std::pair<int, int>> def_nodes;
+        std::vector<std::pair<int, int>> defs; // variable, literal
+    };
     bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
-        const std::string& fname, std::string& err);
+        const std::string& fname, std::string& err, Certified* certified = nullptr);
 
     //Set config
     void set_verb(uint32_t verb);

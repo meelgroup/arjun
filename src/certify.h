@@ -90,6 +90,7 @@ private:
 // Proves that cnf and its definitions have the projected models of input, the clauses as they are in the file.
 // See spec-certify.md. False, with the reason in err, if it cannot.
 bool write_certificate(const ArjunNS::SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input,
-        bool unsat, const std::string& fname, const Config& conf, std::string& err);
+        bool unsat, const std::string& fname, const Config& conf, std::string& err,
+        ArjunNS::Arjun::Certified* certified);
 
 }

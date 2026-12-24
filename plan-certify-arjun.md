@@ -115,8 +115,10 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[done]` 1b. `arjun --certify` writes LRAT for both directions.
    - `[done]` 1c. Lean: the rules and the checker, `certify --arjun`. Fuzzing with `../count_fuzzer/fuzz.py --preprocess-only`,
      also with damaged proofs. `--proof`: only the proofs, on every test, otherwise on 20% of them.
-   - `[todo]` 1d. `ganak --compile --certify` with Arjun on: the proof is composed with the circuit's, for one theorem about
-     the count of the input and the definitions.
+   - `[wip]` 1d. `ganak --compile --certify` with Arjun on: the proof is composed with the circuit's, for one theorem about
+     the count of the input and the definitions. Works: `standalone_certify()` gives Ganak the output, the equivalent
+     variables and the definitions as they are in the proof, Ganak's proof uses them, and `compiled` in Lean combines the two.
+     4,727 fuzzer tests passed. Left: Ganak's side is on a branch of its own, to merge once its certificates have settled.
 2. `[todo]` Autarky (witness) and extension (Padoa) with `--compile`.
 3. `[todo]` Normal counting: minimize and empties, then SBVA and cover-drop.
 4. `[todo]` Proof logging, where proving again is too slow:

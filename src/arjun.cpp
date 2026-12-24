@@ -181,8 +181,8 @@ DLL_PUBLIC int64_t Arjun::standalone_cover_drop(SimplifiedCNF& cnf, const ElimTo
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
-        const bool unsat, const std::string& fname, std::string& err) {
-    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err);
+        const bool unsat, const std::string& fname, std::string& err, Certified* certified) {
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified);
 }
 
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {
