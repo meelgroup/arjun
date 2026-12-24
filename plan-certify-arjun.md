@@ -151,8 +151,10 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[done]` Variable elimination: the clauses of y follow from its definition and the resolvents. In the order of the log, by
      propagation, with a step for each case of the definition, and with only the definitions of the clause's variables.
      Before, a query had 4 conflicts but 50,000 propagations, through all definitions. Rewritten AIGs are no problem.
-   - `[wip]` Oracle: a vivified clause follows from the shorter one, no chain is needed. `[todo]` Sparsification: the chain of each
-     learnt clause, unit and conflict. It is searched for now, which is nearly all of the time for `mc2024_track3_152`.
+   - `[done]` Oracle: a vivified clause follows from the shorter one, no chain is needed. For sparsification it logs what it learns,
+     as `l` lines, and each removed clause has its IDs. Arjun only derives the learnt clauses that a removal needs.
+     Of the 135,517 removals of `mc2024_track3_152`, 53 are still searched for: clauses of eliminated variables.
+   - `[done]` `ganak --compile --certify` lets Arjun log too.
    - `[todo]` Only keep the steps that the input needs: the proofs are up to 5 times larger with the log.
    - `[todo]` CadiBack: only for the forward direction, the backward one does not need it. Units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
      its activation variables must not leave it.
@@ -161,7 +163,7 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
 | Input clauses, backward | Before | Cases of the definitions, no log | With the log |
 |---|---|---|---|
 | `mc2024_track3_092` | 38.7 s, 4,908 searched | 19.3 s, 397 | 2.4 s, 0 |
-| `mc2024_track3_152` | 46.2 s, 4,444 searched | 43.5 s, 1,030 | 16.4 s, 4,319 |
+| `mc2024_track3_152` | 46.2 s, 4,444 searched | 43.5 s, 1,030 | 4.8 s, 53 (16.4 s, 4,319 before Oracle had its own) |
 
 5. `[todo]` Weights.
 6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
@@ -179,6 +181,6 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
 ## Risks
 
 - Proving backbone and vivified clauses again may be as hard as finding them, on CNFs harder than those of 1a. Step 4 is the fallback.
-- The backward direction can need much search: without the chains of Oracle, each sparsified clause does.
+- The backward direction can need much search: without the log of CMS and Oracle, many clauses do.
 - VeriPB may be too slow for the large proofs. The converter is then only for small ones.
 - LRAT of the definitions can be large, if the AIGs are.

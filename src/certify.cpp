@@ -123,7 +123,7 @@ private:
 
 ImpliedProver::ImpliedProver(string& _out, const uint32_t num_vars) : out(_out), watches(2 * ((size_t)num_vars + 1)),
     vals(num_vars + 1, 0), reason(num_vars + 1, no_reason), trail_pos(num_vars + 1, 0), unit_id(num_vars + 1, 0),
-    seen(num_vars + 1, 0), gates(num_vars + 1), near(num_vars + 1, 0) {}
+    gates(num_vars + 1), near(num_vars + 1, 0), seen(num_vars + 1, 0) {}
 ImpliedProver::~ImpliedProver() = default;
 
 size_t ImpliedProver::ClauseHash::operator()(const vector<int>& cl) const {
@@ -347,8 +347,10 @@ void ImpliedProver::attach_given() {
     given.clear();
 }
 
-uint64_t ImpliedProver::find(vector<int> cl) const {
+uint64_t ImpliedProver::find(vector<int> cl) {
+    attach_given();
     if (!normalize(cl)) return 0;
+    if (cl.size() == 1 && val(cl[0]) > 0) return unit_id[std::abs(cl[0])];
     const auto it = have.find(cl);
     return it == have.end() ? 0 : it->second;
 }
@@ -617,10 +619,43 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
     vector<int> cl;
     CmsLog::Deletion del;
     vector<uint32_t> left;
-    uint64_t no_reason = 0, bad_reason = 0;
+    uint64_t no_reason = 0, bad_reason = 0, lemmas = 0;
     auto get_id = [&](const uint32_t id, const vector<int>& c) {
         if (!id_of.at(id)) id_of[id] = p.find(c);
         return id_of[id];
+    };
+    // by the clauses of ids: 0 if this does not work
+    auto replay = [&](const vector<uint32_t>& ids, const vector<int>& c) {
+        if (cls.size() < ids.size()) cls.resize(ids.size());
+        hints.clear();
+        for (const auto& h : ids) {
+            auto& hint = cls[hints.size()];
+            log.get_clause(h, hint);
+            if (const uint64_t id = get_id(h, hint)) hints.push_back({&hint, id});
+        }
+        return p.replay(c, hints);
+    };
+    // The lemmas that ids need, and those that they need. Each is only tried once: what they come from is already there
+    vector<char> tried(log.num_ids(), 0);
+    vector<uint32_t> todo, lemma_ids;
+    vector<int> lemma;
+    auto add_lemmas = [&](const vector<uint32_t>& ids) {
+        auto push = [&](const vector<uint32_t>& hs) { for (const auto& h : hs) if (log.is_lemma(h) && !tried[h]) todo.push_back(h); };
+        push(ids);
+        while (!todo.empty()) {
+            const uint32_t id = todo.back();
+            if (tried[id]) { todo.pop_back(); continue; }
+            const size_t before = todo.size();
+            log.get_lemma(id, lemma_ids);
+            push(lemma_ids);
+            if (todo.size() > before) continue;
+            todo.pop_back();
+            tried[id] = 1;
+            log.get_clause(id, lemma);
+            id_of[id] = replay(lemma_ids, lemma);
+            lemmas++;
+            written();
+        }
     };
     auto search = [&](const uint32_t id, const int max_confl, const bool use_defs = true) {
         bool unknown;
@@ -633,15 +668,8 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
         log.get_clause(del.id, cl);
         if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
         if (!del.implied_by.empty()) {
-            if (cls.size() < del.implied_by.size()) cls.resize(del.implied_by.size());
-            hints.clear();
-            for (const auto& h : del.implied_by) {
-                auto& c = cls[hints.size()];
-                log.get_clause(h, c);
-                const uint64_t id = get_id(h, c);
-                if (id) hints.push_back({&c, id});
-            }
-            if ((id_of[del.id] = p.replay(cl, hints))) { written(); continue; }
+            add_lemmas(del.implied_by);
+            if ((id_of[del.id] = replay(del.implied_by, cl))) { written(); continue; }
             bad_reason++;
         } else no_reason++;
         if (!search(del.id, 0) && !(del.kind == 'd' && search(del.id, 1000, false)) && !search(del.id, 100)) left.push_back(del.id);
@@ -651,7 +679,7 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
     std::erase_if(left, [&](const uint32_t id) { log.get_clause(id, cl); return search(id, 0) || search(id, 1000); });
     const auto& s = p.get_stats();
     verb_print(1, "[certify] log " << log_file.fname << " removed: " << log.num_deletions() << " no reason: " << no_reason
-        << " not by its reason: " << bad_reason << " hard: " << hard << " left: " << left.size() << " -- there: " << s.given << " from the log: " << s.replayed
+        << " not by its reason: " << bad_reason << " lemmas: " << lemmas << " hard: " << hard << " left: " << left.size() << " -- there: " << s.given << " from the log: " << s.replayed
         << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
 }
 

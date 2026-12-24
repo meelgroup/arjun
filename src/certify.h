@@ -58,7 +58,7 @@ public:
     struct Hint { const std::vector<int>* cl; uint64_t id; };
     // cl by unit propagation over the hints, in this order. Those that do not help are dropped. 0 if it does not work
     uint64_t replay(std::vector<int> cl, const std::vector<Hint>& hints);
-    [[nodiscard]] uint64_t find(std::vector<int> cl) const; // 0 if it is not there
+    [[nodiscard]] uint64_t find(std::vector<int> cl); // 0 if it is not there
 
     struct Stats { uint64_t given = 0, propagated = 0, solved = 0, replayed = 0, split = 0, near = 0; };
     [[nodiscard]] const Stats& get_stats() const { return stats; }

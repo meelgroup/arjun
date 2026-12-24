@@ -58,6 +58,9 @@ public:
     [[nodiscard]] size_t num_deletions() const { return deletion_at.size(); }
     void get_deletion(size_t i, Deletion& del) const;
     void get_clause(uint32_t id, std::vector<int>& cl) const;
+    // Something that Oracle learnt. It is only there because others need it
+    [[nodiscard]] bool is_lemma(const uint32_t id) const { return clause_at.at(id) & 1; }
+    void get_lemma(uint32_t id, std::vector<uint32_t>& implied_by) const;
 
 private:
     [[nodiscard]] uint64_t number(size_t& at) const;
@@ -68,7 +71,7 @@ private:
     const unsigned char* data = nullptr;
     size_t size = 0;
     bool good = false;
-    std::vector<uint64_t> clause_at;
+    std::vector<uint64_t> clause_at; // twice the place of the literals, plus 1 if it is a lemma
     std::vector<uint64_t> deletion_at;
 #ifdef _WIN32
     std::vector<unsigned char> content;
