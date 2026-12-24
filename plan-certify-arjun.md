@@ -67,6 +67,20 @@ MC2023 track 3 and MC2024 tracks 1 and 3, 60 s, 16 at a time:
 - 17 were still in Arjun at the limit, `mc2024_track3_092` was past it but did not finish the check
 - `mc2024_track3_152` and `mc2024_track3_164` crashed: `searcher.cpp:2083`, `var_data[l.var()].reason == PropBy()`
 
+## The forward proof, by proving every clause again
+
+Measured (1a): CaDiCaL proves each clause of G from F, negated as assumptions, shortest first, and writes LRAT. The 33 of the
+CNFs above where Arjun finishes with `--compile`, without autarky and extension:
+
+- 32 are done in 2.1 s together, with 15 MB of LRAT. Of their 110,524 clauses 65% are in F already, 34% follow by
+  propagation, 1.4% (1,562) need search. No clause was not implied.
+- `mc2024_track1_124` (499k clauses, G has 200k) is not done after 50 s, 75k clauses are left. Arjun takes 10 s.
+- CaDiCaL's variable elimination has to be off: it restored the eliminated clauses for almost every query.
+- Definitions y = constant and y = literal are not implied by F. Ganak's `--arjundebugcnf` writes them as clauses. They belong
+  to the backward proof, G must be given without them.
+
+Not covered: CNFs where Arjun itself takes long, the most likely ones with a hard backbone.
+
 ## CryptoMiniSat with proofs on
 
 It writes LRUP, but these are missing or switched off:
@@ -74,7 +88,7 @@ It writes LRUP, but these are missing or switched off:
 | Part | Now |
 |---|---|
 | oracle-vivif, oracle-sparsify | assert that proofs are off |
-| CadiBack (backbone) | no proof of its units and binaries, the `backbone` token is skipped |
+| CadiBack (backbone) | no proof of its units and binaries, the `backbone` token is skipped. It is incremental CaDiCaL underneath, whose proof tracer gives the clause of each failed query, so it can hand them over |
 | adding redundant clauses | asserts |
 | renumbering | skipped |
 | `occ-lit-rem` | skipped, marked as broken |
@@ -84,16 +98,20 @@ It writes LRUP, but these are missing or switched off:
 Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and a commit. Off by default, Arjun must not get slower.
 
 1. `[wip]` **`--compile`, Arjun as a black box.** No autarky, extension or weights, CMS unchanged.
-   - `[todo]` 1a. Measure the forward proof: can CaDiCaL prove each clause of G from F again? If not, which clauses are slow?
+   - `[done]` 1a. Measure the forward proof: CaDiCaL can prove each clause of G from F again, see above.
    - `[todo]` 1b. CaDiCaL writes LRAT for both directions.
    - `[todo]` 1c. Lean: the rules, their composition with the circuit's proof, and the checker.
    - `[todo]` 1d. `--certify` with Arjun on, fuzzing, damaged proofs are rejected.
 2. `[todo]` Autarky (witness) and extension (Padoa) with `--compile`.
 3. `[todo]` Normal counting: minimize and empties, then SBVA and cover-drop.
-4. `[todo]` Proof logging in CMS and the oracle, only where proving again is too slow.
+4. `[todo]` Proof logging, where proving again is too slow:
+   - `[todo]` CadiBack: units, binaries and equivalences with their LRAT steps, for CMS to add to its proof. The clauses with
+     its activation variables must not leave it.
+   - `[todo]` CMS, then the oracle's vivification.
 5. `[todo]` Weights.
 
 ## Risks
 
-- Proving backbone and vivified clauses again may be as hard as finding them. 1a tells; step 4 is the fallback.
+- Proving backbone and vivified clauses again may be as hard as finding them, on CNFs harder than those of 1a. Step 4 is the fallback.
+- Large CNFs: one CaDiCaL query per clause is too slow for `mc2024_track1_124`. Most need only propagation, which can be done without a solver.
 - LRAT of the definitions can be large, if the AIGs are.
