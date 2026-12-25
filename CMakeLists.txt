@@ -405,7 +405,7 @@ if(NOT TARGET cadical)
     else()
         FetchContent_Declare(cadical
             GIT_REPOSITORY https://github.com/meelgroup/cadical
-            GIT_TAG        master
+            GIT_TAG        rel-3.0.1-meel.2
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(cadical)
         message(STATUS "CaDiCaL: fetched from GitHub")
@@ -421,7 +421,7 @@ if(NOT TARGET cryptominisat5)
     else()
         FetchContent_Declare(cryptominisat5
             GIT_REPOSITORY https://github.com/msoos/cryptominisat
-            GIT_TAG        master
+            GIT_TAG        develop-certify
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(cryptominisat5)
         message(STATUS "CryptoMiniSat5: fetched from GitHub")
@@ -437,7 +437,7 @@ if(NOT TARGET sbva)
     else()
         FetchContent_Declare(sbva
             GIT_REPOSITORY https://github.com/meelgroup/SBVA.git
-            GIT_TAG        master
+            GIT_TAG        release/v1.3.0
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(sbva)
         message(STATUS "SBVA: fetched from GitHub")
@@ -460,8 +460,7 @@ if(EXTRA_SYNTH)
         else()
             FetchContent_Declare(EvalMaxSAT
                 GIT_REPOSITORY https://github.com/meelgroup/EvalMaxSAT.git
-                GIT_TAG        master
-                GIT_SHALLOW    TRUE)
+                GIT_TAG        9587d6e215054bfc74d0c496c01a12afd7a92a6e)
             FetchContent_MakeAvailable(EvalMaxSAT)
             message(STATUS "EvalMaxSAT: fetched from GitHub")
         endif()
