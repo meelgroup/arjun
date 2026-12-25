@@ -118,7 +118,7 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[wip]` 1d. `ganak --compile --certify` with Arjun on: the proof is composed with the circuit's, for one theorem about
      the count of the input and the definitions. Works: `standalone_certify()` gives Ganak the output, the equivalent
      variables and the definitions as they are in the proof, Ganak's proof uses them, and `compiled` in Lean combines the two.
-     4,727 fuzzer tests passed. Left: Ganak's side is on a branch of its own, to merge once its certificates have settled.
+     4,727 fuzzer tests passed. Released in Arjun 2.13.0 and Ganak 2.12.0.
 2. `[done]` Autarky with `--compile`.
    - `[done]` Autarky, `arjun --certify --autarky 1`. No witness rule needed: it sets no variable of X, and F still implies the
      clauses that it does not satisfy. Its values are definitions y = constant. Fuzzed: 456 proofs with autarkies.
