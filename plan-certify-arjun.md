@@ -173,11 +173,18 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
 | `mc2024_track3_092` | 38.7 s, 4,908 searched | 19.3 s, 397 | 2.4 s, 0 |
 | `mc2024_track3_152` | 46.2 s, 4,444 searched | 43.5 s, 1,030 | 4.8 s, 53 (16.4 s, 4,319 before Oracle had its own) |
 
-5. `[todo]` Weights.
-6. `[todo]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
-   - `[todo]` Forward direction and definitions first: LRAT steps are RUP steps, the variables of `n` lines are reifications.
-   - `[todo]` Dropping the input's clauses: redundance with the definitions as the witness, then see if the projection can be stated.
-   - `[todo]` Decide what cannot be converted (multiplier, weights), and check the converted proofs in the fuzzer.
+5. `[done]` Weights, with `ganak --compile`: the circuit has all models, whatever the weights are, so neither proof changes. The
+   checker reads the weights from the CNF and goes over the certified circuit once more, with exact numbers, rational or complex.
+   In Lean: `Compiled.weight`. Not for `arjun --certify` or a count with no circuit, and not for floating point.
+6. `[wip]` Converter from our proof to VeriPB, if feasible, so that there is a separate checker that is not ours:
+   - `[done]` `scripts/certify_to_veripb.py`, for VeriPB 3. It shows that input and output are equienumerable on the projection:
+     LRAT steps are RUP steps, the variables of `n` lines are reifications.
+   - `[done]` Dropping the input's clauses: one strengthening step sets all defined variables to their definitions, then each
+     clause is implied. One witness for each clause would be quadratic.
+   - `[todo]` Changes of the projection are left out, the converter says so: `preserved_rm` needs a formula for the variable, the
+     proof only has a refutation. So VeriPB's proof is about the projection after the changes of the input. Weights and the
+     definitions are not in it either.
+   - `[todo]` `lit` tests, check the converted proofs in the fuzzer, and measure on large proofs.
 
 ## Tests
 

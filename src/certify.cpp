@@ -822,7 +822,8 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         std::shared_ptr<CertifyLogs> logs;
     } remove_logs{conf.certify_logs};
     const double start = cpuTime();
-    if (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one()) { err = "weights are not supported"; return false; }
+    // For a circuit they do not matter: it has all models
+    if (!certified && (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one())) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
     if (!output.ok()) { err = output.err; return false; }
     std::ofstream f(fname, std::ios::binary);
