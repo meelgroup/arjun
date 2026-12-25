@@ -421,7 +421,7 @@ if(NOT TARGET cryptominisat5)
     else()
         FetchContent_Declare(cryptominisat5
             GIT_REPOSITORY https://github.com/msoos/cryptominisat
-            GIT_TAG        develop-certify
+            GIT_TAG        release/v5.20.0
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(cryptominisat5)
         message(STATUS "CryptoMiniSat5: fetched from GitHub")

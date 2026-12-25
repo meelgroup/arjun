@@ -326,7 +326,7 @@ valgrind / gdb on the minimized CNF.
 
 ## Releasing
 
-Release in dependency order: CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
+Release in dependency order: CaDiCaL → CadiBack → CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
 can only pin a release tag that exists, so each waits for the one before it to
 be tagged. Every release, of every one of them:
 - Pins: every dependency `CMakeLists.txt` fetches from GitHub points at its
@@ -340,6 +340,5 @@ be tagged. Every release, of every one of them:
   The tag builds the binaries (`release.yml`) and, where there is a Python
   module, publishes wheels + sdist to PyPI (`python-wheels.yml`). Then replace
   the generated release notes (`gh release edit TAG --notes-file ...`).
-- Here: `CMakeLists.txt` still fetches cryptominisat, sbva, treedecomp, ... at
-  `master`: pin them like ApproxMC's `declare_pinned_deps()` does. Flake inputs:
-  cryptominisat, cadiback, sbva, treedecomp.
+- Here: the pins are in `CMakeLists.txt`, at each `FetchContent_Declare()`.
+  Flake inputs: cryptominisat, meel-cadiback, sbva, treedecomp.
