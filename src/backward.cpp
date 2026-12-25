@@ -390,6 +390,7 @@ void Backward::backward_round() {
         b.test_indic = &indic_var;
         b.test_var = &test_var;
         b.max_confl = conf.backw_max_confl;
+        b.verb = conf.verb;
 
         fast_backw_calls++;
         if (conf.verb > 5) {
