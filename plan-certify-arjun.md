@@ -155,9 +155,13 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[done]` Variable elimination: the clauses of y follow from its definition and the resolvents. In the order of the log, by
      propagation, with a step for each case of the definition, and with only the definitions of the clause's variables.
      Before, a query had 4 conflicts but 50,000 propagations, through all definitions. Rewritten AIGs are no problem.
+     CMS logs the resolvents of each clause when it eliminates y (`w` lines), so only those and the definition are looked at.
+     Not logged: resolvents that others imply (gates, tautologies through binaries). Those clauses still need all clauses.
+   - `[done]` Clauses that CMS had at the end but Arjun dropped later are derived when a reason has them. They were missing
+     before, and most searches of `mc2024_track3_092` came from that. It has 148 instead of 335, the log takes 2.7 s, not 6.8 s.
    - `[done]` Oracle: a vivified clause follows from the shorter one, no chain is needed. For sparsification it logs what it learns,
      as `l` lines, and each removed clause has its IDs. Arjun only derives the learnt clauses that a removal needs.
-     Of the 135,517 removals of `mc2024_track3_152`, 53 are still searched for: clauses of eliminated variables.
+     Of the 135,517 removals of `mc2024_track3_152`, 4 are still searched for: clauses of eliminated variables.
    - `[done]` `ganak --compile --certify` lets Arjun log too.
    - `[done]` Smaller proofs. The steps of each part go to a file next to the proof, and only those that its last line needs are
      copied from there. For a removed clause with a long chain, first see if it follows by propagation from what is there already:

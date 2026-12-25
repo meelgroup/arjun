@@ -227,7 +227,7 @@ void ImpliedProver::enqueue(const int l, const uint32_t from) {
 uint32_t ImpliedProver::propagate() {
     while (qhead < trail.size()) {
         const int f = -trail[qhead++];
-        uint32_t confl = propagate_watches(watches, f);
+        uint32_t confl = only_hints ? no_reason : propagate_watches(watches, f);
         if (confl == no_reason) confl = only_near ? propagate_near(std::abs(f)) : propagate_watches(gate_watches, f);
         if (confl != no_reason) return confl;
     }
@@ -488,6 +488,35 @@ uint64_t ImpliedProver::replay(vector<int> cl, const vector<Hint>& hints) {
     return id;
 }
 
+uint64_t ImpliedProver::prove_eliminated(vector<int> cl, const vector<Hint>& from) {
+    attach_given();
+    if (empty_id || !normalize(cl)) return 0;
+    if (const auto it = have.find(cl); it != have.end()) { stats.given++; return it->second; }
+    if (std::any_of(cl.begin(), cl.end(), [&](const int l) { return val(l) > 0; })) return 0;
+    set_near(cl);
+    const size_t num_cls = cls.size(), num_lits = lits.size();
+    for (const auto& h : from) {
+        for (const auto& l : *h.cl) {
+            const int v = std::abs(l);
+            if (near_cls[v].empty()) near_vars.push_back(v);
+            near_cls[v].push_back(cls.size());
+        }
+        cls.push_back({lits.size(), (uint32_t)h.cl->size(), h.id});
+        lits.insert(lits.end(), h.cl->begin(), h.cl->end());
+    }
+    only_near = only_hints = true;
+    const auto hints = hints_by_cases(cl);
+    only_near = only_hints = false;
+    cls.resize(num_cls);
+    lits.resize(num_lits);
+    if (hints.empty()) return 0;
+    stats.eliminated++;
+    const uint64_t id = write_step(cl, hints);
+    have.emplace(cl, id);
+    attach(cl, id);
+    return id;
+}
+
 uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown, const bool use_defs) {
     unknown = false;
     attach_given();
@@ -736,12 +765,17 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
     constexpr size_t long_reason = 50;
     vector<uint32_t> left;
     uint64_t no_reason = 0, bad_reason = 0, lemmas = 0;
+    vector<char> tried(log.num_ids(), 0);
+    // Arjun can drop clauses after CMS: those are not in the output, but follow from the definitions
     auto get_id = [&](const uint32_t id, const vector<int>& c) {
-        if (!id_of.at(id)) id_of[id] = p.find(c);
-        return id_of[id];
+        if (id_of.at(id)) return id_of[id];
+        id_of[id] = p.find(c);
+        if (id_of[id] || tried[id] || log.is_lemma(id)) return id_of[id];
+        tried[id] = 1;
+        bool unknown;
+        return id_of[id] = p.prove(c, 0, unknown);
     };
-    // by the clauses of ids: 0 if this does not work
-    auto replay = [&](const vector<uint32_t>& ids, const vector<int>& c) {
+    auto get_hints = [&](const vector<uint32_t>& ids) {
         if (cls.size() < ids.size()) cls.resize(ids.size());
         hints.clear();
         for (const auto& h : ids) {
@@ -749,10 +783,10 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
             log.get_clause(h, hint);
             if (const uint64_t id = get_id(h, hint)) hints.push_back({&hint, id});
         }
-        return p.replay(c, hints);
     };
+    // by the clauses of ids: 0 if this does not work
+    auto replay = [&](const vector<uint32_t>& ids, const vector<int>& c) { get_hints(ids); return p.replay(c, hints); };
     // The lemmas that ids need, and those that they need. Each is only tried once: what they come from is already there
-    vector<char> tried(log.num_ids(), 0);
     vector<uint32_t> todo, lemma_ids;
     vector<int> lemma;
     auto add_lemmas = [&](const vector<uint32_t>& ids) {
@@ -782,7 +816,11 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
         if (del.kind == 'r') continue;
         log.get_clause(del.id, cl);
         if (std::any_of(cl.begin(), cl.end(), [&](int l) { return std::find(cl.begin(), cl.end(), -l) != cl.end(); })) continue;
-        if (!del.implied_by.empty()) {
+        if (del.kind == 'w') {
+            get_hints(del.implied_by);
+            if ((id_of[del.id] = p.prove_eliminated(cl, hints))) continue;
+            no_reason++;
+        } else if (!del.implied_by.empty()) {
             // CMS had other clauses when it removed this one: from the output there is often a far shorter way
             if (del.implied_by.size() > long_reason && search(del.id, 0)) continue;
             add_lemmas(del.implied_by);
@@ -796,7 +834,7 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
     const auto& s = p.get_stats();
     verb_print(1, "[certify] log " << log_file.fname << " removed: " << log.num_deletions() << " no reason: " << no_reason
         << " not by its reason: " << bad_reason << " lemmas: " << lemmas << " hard: " << hard << " left: " << left.size() << " -- there: " << s.given << " from the log: " << s.replayed
-        << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
+        << " eliminated: " << s.eliminated << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
 }
 
 [[maybe_unused]] static string to_str(const vector<int>& cl) {

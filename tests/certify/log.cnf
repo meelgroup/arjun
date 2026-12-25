@@ -3,6 +3,7 @@ c RUN: %arjun --certify %t.pf %s > %t.log
 c RUN: %accepts 'count of the output on 3 variables' %s %t.pf
 c RUN: not ls %t.pf.cms0
 c RUN: not grep 'not usable' %t.log
+c RUN: not grep 'certify. log.*eliminated: 0 ' %t.log
 p cnf 8 13
 -1 -2 4 0
 1 -4 0

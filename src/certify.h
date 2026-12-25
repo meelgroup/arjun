@@ -84,13 +84,15 @@ public:
     struct Hint { const std::vector<int>* cl; uint64_t id; };
     // cl by unit propagation over the hints, in this order. Those that do not help are dropped. 0 if it does not work
     uint64_t replay(std::vector<int> cl, const std::vector<Hint>& hints);
+    // cl from the definitions of its variables and the hints, in any order. 0 if it does not work
+    uint64_t prove_eliminated(std::vector<int> cl, const std::vector<Hint>& hints);
     [[nodiscard]] uint64_t find(std::vector<int> cl); // 0 if it is not there
 
     struct ClauseHash { size_t operator()(const std::vector<int>& cl) const; };
     template<class T> using ClauseMap = std::unordered_map<std::vector<int>, T, ClauseHash>;
     static bool normalize(std::vector<int>& cl); // false: always true
 
-    struct Stats { uint64_t given = 0, propagated = 0, solved = 0, replayed = 0, split = 0, near = 0; };
+    struct Stats { uint64_t given = 0, propagated = 0, solved = 0, replayed = 0, split = 0, near = 0, eliminated = 0; };
     [[nodiscard]] const Stats& get_stats() const { return stats; }
 
 private:
@@ -136,6 +138,7 @@ private:
     std::vector<std::vector<uint32_t>> cls_of_gate;
     // If only_near, the definitions of other variables than those of the clause are left out: they are most of the work
     bool only_near = false;
+    bool only_hints = false; // and of the other clauses only those in near_cls
     std::vector<uint32_t> near;
     uint32_t near_now = 0;
     std::vector<std::vector<uint32_t>> near_cls; // the clauses of the near definitions, by variable
