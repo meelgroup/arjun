@@ -1190,10 +1190,10 @@ public:
 
     Field& operator*=(const Field& other) final {
         const auto& od = static_cast<const FComplex&>(other);
-        mpq_class r = real;
-        mpq_class i = imag;
-        real = r*od.real-i*od.imag;
-        imag = r*od.imag+i*od.real;
+        // other can be *this
+        const mpq_class r = real*od.real-imag*od.imag;
+        imag = real*od.imag+imag*od.real;
+        real = r;
         return *this;
     }
 
@@ -1201,12 +1201,10 @@ public:
         const auto& od = static_cast<const FComplex&>(other);
         if (od.is_zero()) throw std::runtime_error("Division by zero");
         mpq_class div = od.imag*od.imag+od.real*od.real;
-        mpq_class r = real;
-        mpq_class i = imag;
-        real = r*od.real+i*od.imag;
-        real /= div;
-        imag = i*od.real-r*od.imag;
+        const mpq_class r = real*od.real+imag*od.imag;
+        imag = imag*od.real-real*od.imag;
         imag /= div;
+        real = r/div;
         return *this;
     }
 
