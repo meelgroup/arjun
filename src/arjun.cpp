@@ -182,7 +182,7 @@ DLL_PUBLIC int64_t Arjun::standalone_cover_drop(SimplifiedCNF& cnf, const ElimTo
 }
 
 DLL_PUBLIC void Arjun::set_certify_log(const std::string& prefix) {
-    arjdata->conf.certify_logs = std::make_shared<CertifyLogs>(CertifyLogs{prefix, {}});
+    arjdata->conf.certify_logs = std::make_shared<CertifyLogs>(CertifyLogs{.prefix = prefix});
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,

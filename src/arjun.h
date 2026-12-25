@@ -1600,6 +1600,7 @@ public:
         assert(defs.size() >= nvars);
         return defs.size();
     }
+    [[nodiscard]] bool get_orig_sampl_vars_set() const { return orig_sampl_vars_set; }
     [[nodiscard]] const auto& get_orig_sampl_vars() const { assert(orig_sampl_vars_set); return orig_sampl_vars; }
     [[nodiscard]] const auto& get_orig_clauses() const { return orig_clauses; }
     [[nodiscard]] const auto& get_opt_sampl_vars() const { return opt_sampl_vars; }

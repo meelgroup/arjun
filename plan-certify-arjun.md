@@ -136,8 +136,12 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      has already. A free variable needs both values in the circuit, where the proof now has a constant and a factor of 2.
    - `[wip]` Speed. The proofs are made in rounds, first by propagation, then with more and more conflicts, as many are easy once
      others are there: `mc2024_track1_140` went from over 50 s to 0.4 s. Of 19 competition CNFs 12 are certified in 50 s, the
-     others do not get through Arjun's own passes in that time. Still slow: `mc2024_track1_124`, where minimization drops
-     193k variables, and the backward direction of `mc2024_track3_092` and `mc2024_track3_152`.
+     others do not get through Arjun's own passes in that time. Slowest part left: the backward direction of `mc2024_track3_152`,
+     9 s for the 74k clauses of eliminated variables, by propagation.
+   - `[done]` Minimization logs, too, until it doubles the CNF. The units and equivalences it finds are derived once in each copy,
+     then a variable dropped for one of them follows by propagation. `mc2024_track1_124`, where it drops 193k variables, did not
+     finish before. Now the proof takes 20 s, with no search for them, and the checker 4 s. The variables that the backward
+     pass drops are still searched for. The log changes what CMS does: on 51 CNFs minimization took 111 s instead of 95 s.
    - `[todo]` SBVA and cover-drop.
 4. `[wip]` Proof logging: each pass writes why its step is right, searching for it again is only the fallback. No cost when off.
    - `[done]` CMS writes the chain of each clause that it adds: XLRUP, with weakened and restored clauses.
@@ -166,6 +170,11 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
      the last log to the input, then replays that. Of 12 random 3-SAT CNFs with 275-550 variables, 11 finish and need no search
      now, before it was up to 338 clauses. Those with many backbone literals: 0.1-0.5 s to prove the output instead of 0.5-2.3 s.
      The hardest one: 1.8 s instead of 2 s. The last CNF is still in Puura after 76 s.
+   - `[done]` The output is looked up in the logs of minimization and of Puura, also under the names of eliminated variables that are
+     equal to one of the output: no search is left for it in `mc2024_track1_105`, `mc2024_track1_172` (before: 54, 58 clauses).
+   - `[done]` For debugging: CMS with `SLOW_DEBUG` checks each step as it writes it (`frat_check.h`), so it stops in the pass that is
+     wrong. It is not a checker of proofs, that is Lean. It found an error in `occ-rem-with-orgates` that changed the count.
+     Arjun with `VERBOSE_DEBUG` prints what it does not find in the logs, and what is near.
    - `[todo]` `develop` of CMS has no such log: Arjun then searches, as before. Release CadiBack, then CMS first.
 
 | Input clauses, backward | Before | Cases of the definitions, no log | With the log |

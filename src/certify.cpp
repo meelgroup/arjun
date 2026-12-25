@@ -505,6 +505,8 @@ public:
 
     string err;
     Arjun::Certified r;
+    // Variables outside of the projection, and the literal in the clauses that is a function for them. Mostly an equivalence
+    vector<std::pair<int, int>> maybe_equal;
     uint32_t num_vars;
 
 private:
@@ -584,6 +586,19 @@ void Output::add_classes() {
                 r.classes[nv].push_back(l);
             } else defs[c[i].var()].lit = l > 0 ? rep[nv] : -rep[nv];
         }
+    }
+    vector<int> value(num_vars, 0);
+    for (const auto& c : r.classes) for (const auto& l : c) value[std::abs(l) - 1] = l > 0 ? c[0] : -c[0];
+    for (const auto& [v, def] : defs) {
+        int l = def.lit;
+        if (def.aig) {
+            Lit x(v, false);
+            const aig_lit* d = def.aig;
+            for (uint32_t i = 0; i < num_vars && *d != nullptr && (*d)->type == AIGT::t_lit; i++, d = &cnf.get_def(x.var())) x = Lit((*d)->var, x.sign() != d->neg);
+            if (const auto it = defs.find(x.var()); it != defs.end() && it->second.lit) l = x.sign() ? -it->second.lit : it->second.lit;
+            else if (x.var() != v) l = x.sign() ? -value[x.var()] : value[x.var()];
+        }
+        if (l) maybe_equal.emplace_back((int)v + 1, l);
     }
     for (const auto& cl : cnf.get_clauses()) {
         if (std::any_of(cl.begin(), cl.end(), [&](const Lit l) { return fixed[l.var()] == l; })) { r.places.push_back(Arjun::Certified::gone); continue; }
@@ -751,6 +766,32 @@ static void replay_log(ImpliedProver& p, const CertifyLogs::Log& log_file, const
         << " by propagation: " << s.propagated << " by search: " << s.solved << " T: " << std::setprecision(2) << std::fixed << cpuTime() - start);
 }
 
+[[maybe_unused]] static string to_str(const vector<int>& cl) {
+    string s;
+    for (const auto& l : cl) s += " " + std::to_string(l);
+    return s;
+}
+
+// Goals that no log has, with the clauses of the last log that are nearest: often it is there with other variables
+[[maybe_unused]] static void trace_not_there(const ImpliedProver::ClauseMap<uint32_t>& want, const CmsLog& log, const vector<int>& rep) {
+    constexpr int max_goals = 10, max_near = 5;
+    vector<int> cl;
+    int num = 0;
+    for (const auto& [goal, _] : want) {
+        if (num++ == max_goals) break;
+        std::cout << "c o [certify-dbg] not in the logs:" << to_str(goal) << std::endl;
+        int near = 0;
+        for (uint32_t id = 0; id < log.num_ids() && near < max_near; id++) if (log.has(id)) {
+            log.get_clause(id, cl);
+            const size_t same = std::count_if(goal.begin(), goal.end(), [&](const int l) {
+                return std::any_of(cl.begin(), cl.end(), [&](const int k) { return std::abs(k) == std::abs(l) || std::abs(rep[std::abs(k)]) == std::abs(l); }); });
+            if (cl.size() > goal.size() || same == 0 || same + 1 < goal.size()) continue;
+            near++;
+            std::cout << "c o [certify-dbg]   near, ID " << id << " kind " << (int)log.kind(id) << ":" << to_str(cl) << std::endl;
+        }
+    }
+}
+
 // Derives goals as CMS did, from the input clauses: only what they need. rep: of the variables that are equal, the one in the
 // output. CMS can have another one in its clauses
 static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& log_files, const vector<vector<int>>& goals,
@@ -787,6 +828,8 @@ static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& l
         }
     }
 
+    VERBOSE_DEBUG_DO(if (!logs.empty() && logs.back()) trace_not_there(want, *logs.back(), rep));
+
     uint64_t num = 0, no_reason = 0, bad_reason = 0, searched = 0, left = 0;
     vector<vector<int>> cls;
     vector<ImpliedProver::Hint> hints;
@@ -803,7 +846,11 @@ static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& l
             if (const uint64_t id = p.find(hint)) hints.push_back({&hint, id});
         }
         if (!hints.empty() && p.replay(cl, hints)) continue;
-        if (log.kind(*it) != CmsLog::input) (ids.empty() ? no_reason : bad_reason)++;
+        if (log.kind(*it) != CmsLog::input) {
+            (ids.empty() ? no_reason : bad_reason)++;
+            VERBOSE_DEBUG_DO(std::cout << "c o [certify-dbg] not by its reason, ID " << *it << ":" << to_str(cl) << std::endl;
+                for (const auto& h : hints) std::cout << "c o [certify-dbg]   hint " << h.id << ":" << to_str(*h.cl) << std::endl);
+        }
         if (!ImpliedProver::normalize(cl)) continue;
         bool unknown;
         if (p.prove(cl, 0, unknown)) continue;
@@ -818,7 +865,12 @@ static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& l
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
         const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change) {
     struct RemoveLogs {
-        ~RemoveLogs() { if (logs) { for (const auto& l : logs->logs) remove(l.fname.c_str()); logs->logs.clear(); } }
+        ~RemoveLogs() {
+            if (logs) for (auto* list : {&logs->logs, &logs->minimize}) {
+                for (const auto& l : *list) remove(l.fname.c_str());
+                list->clear();
+            }
+        }
         std::shared_ptr<CertifyLogs> logs;
     } remove_logs{conf.certify_logs};
     const double start = cpuTime();
@@ -887,9 +939,10 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
 
     const int nv = (int)cnf.get_orig_num_vars();
     // The projection becomes `to`, a subset of `from` or a superset: two copies of the CNF that share the smaller one agree
-    // on the larger one. first: of the others, those to prove first, in this order
+    // on the larger one. first: of the others, those to prove first, in this order. known: units and equivalences, from the
+    // logs of the minimization
     auto change_proj = [&](const vector<vector<int>>& f_cls, const std::set<int>& from, const std::set<int>& to, const vector<int>& first,
-            const char* what) {
+            const char* what, const vector<vector<int>>& known = {}) {
         if (from == to) return true;
         const bool shrink = std::includes(from.begin(), from.end(), to.begin(), to.end());
         const auto& small = shrink ? to : from;
@@ -899,11 +952,22 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         put(out, to.size());
         for (const auto& v : to) put(out, v);
         out += '\n';
+        auto second = [&](const int l) { return small.count(std::abs(l)) ? l : l > 0 ? l + nv + 1 : l - (nv + 1); };
         ImpliedProver p(steps, 2 * nv + 1);
         for (const auto& cl : f_cls) p.add_given(cl);
         for (auto cl : f_cls) {
-            for (auto& l : cl) if (!small.count(std::abs(l))) l += l > 0 ? nv + 1 : -(nv + 1);
+            for (auto& l : cl) l = second(l);
             p.add_given(std::move(cl));
+        }
+        if (!known.empty() && conf.certify_logs && !conf.certify_logs->minimize.empty()) {
+            vector<int> rep(2 * nv + 2);
+            std::iota(rep.begin(), rep.end(), 0);
+            auto logs = conf.certify_logs->minimize;
+            auto goals = known;
+            derive_from_logs(p, logs, goals, rep, conf);
+            for (auto& log : logs) for (auto& l : log.orig) l = second(l);
+            for (auto& cl : goals) for (auto& l : cl) l = second(l);
+            derive_from_logs(p, logs, goals, rep, conf);
         }
         vector<vector<int>> equal;
         std::map<int, uint32_t> place;
@@ -955,7 +1019,14 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         vector<int> first;
         for (auto it = m.dropped.rbegin(); it != m.dropped.rend(); ++it) first.push_back((int)*it + 1);
         if (!change_proj(in, orig, all, {}, "variable added to the projection")) return false;
-        if (!change_proj(in, all, with_free, first, "variable dropped from the projection")) return false;
+        vector<vector<int>> known;
+        auto dropped = [&](const Lit l) { const int v = (int)l.var() + 1; return all.count(v) && !with_free.count(v); };
+        for (const auto& l : m.backbone) if (dropped(l)) known.push_back({to_int(l)});
+        for (const auto& [a, b] : m.eq_lits) if (dropped(a) || dropped(b)) {
+            known.push_back({to_int(a), -to_int(b)});
+            known.push_back({-to_int(a), to_int(b)});
+        }
+        if (!change_proj(in, all, with_free, first, "variable dropped from the projection", known)) return false;
 
         if (!classes.empty()) {
             vector<uint32_t> cls_of(nv + 1, 0);
@@ -994,8 +1065,16 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             std::iota(rep.begin(), rep.end(), 0);
             for (const auto& c : output.r.classes) for (const auto& l : c) rep[std::abs(l)] = l > 0 ? c[0] : -c[0];
             vector<vector<int>> goals;
+            for (const auto& [v, l] : output.maybe_equal) {
+                rep[v] = l;
+                goals.push_back({-v, l});
+                goals.push_back({v, -l});
+            }
             for (const auto& i : hard) goals.push_back(output.r.cls[i]);
-            derive_from_logs(p, conf.certify_logs->logs, goals, rep, conf);
+            // Puura's input also has what the minimization found
+            auto logs = conf.certify_logs->minimize;
+            logs.insert(logs.end(), conf.certify_logs->logs.begin(), conf.certify_logs->logs.end());
+            derive_from_logs(p, logs, goals, rep, conf);
         };
         const auto ids = prove_all(p, output.r.cls, "clause of the output", {}, help);
         if (!err.empty()) return false;

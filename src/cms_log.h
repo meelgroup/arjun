@@ -51,14 +51,15 @@ private:
 #endif
 };
 
-// The logs that CMS writes during Puura, one for each run. They are read by write_certificate(), which deletes them
+// The logs that CMS writes, one for each run of Puura or minimization. They are read by write_certificate(), which deletes them
 struct CertifyLogs {
     struct Log {
         std::string fname;
         std::vector<int> orig; // literal in the input of each variable
     };
     std::string prefix;
-    std::vector<Log> logs;
+    std::vector<Log> logs = {};
+    std::vector<Log> minimize = {}; // until it doubles the CNF
 };
 
 // A log of CMS with the reasons of deletions (set_xlrup_del_reasons(), binary). It can be huge: it is mapped, with a few
