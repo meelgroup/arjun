@@ -4,6 +4,9 @@ if(NOT CERTIFY_EXECUTABLE)
     message(WARNING "No certify of Ganak: the certify tests will not check the proofs. Set CERTIFY_EXECUTABLE")
 endif()
 
+# VeriPB 3, gitlab.com/MIAOresearch/software/VeriPB. Without it the proofs are converted for it, but not checked
+find_program(VERIPB_EXECUTABLE veripb)
+
 configure_file(lit.site.cfg.in lit.site.cfg.in2 @ONLY)
 file(GENERATE
      OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg

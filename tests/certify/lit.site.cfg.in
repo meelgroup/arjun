@@ -3,5 +3,7 @@
 config.arjun_obj_root = "@arjun_BINARY_DIR@"
 config.arjun_executable = "$<TARGET_FILE:arjun-bin>"
 config.certify_executable = "@CERTIFY_EXECUTABLE@"
+config.veripb_executable = "@VERIPB_EXECUTABLE@"
+config.arjun_src_root = "@arjun_SOURCE_DIR@"
 
 lit_config.load_config(config, "@arjun_SOURCE_DIR@/tests/certify/lit.cfg")

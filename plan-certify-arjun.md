@@ -184,12 +184,18 @@ Status: `[todo]`, `[wip]`, `[done]`. Each step ends with the fuzzers passing and
    - `[todo]` Changes of the projection are left out, the converter says so: `preserved_rm` needs a formula for the variable, the
      proof only has a refutation. So VeriPB's proof is about the projection after the changes of the input. Weights and the
      definitions are not in it either.
-   - `[todo]` `lit` tests, check the converted proofs in the fuzzer, and measure on large proofs.
+   - `[done]` `lit` tests, and `../count_fuzzer` checks the converted proofs, too. Large ones, with hints for the deletions:
+
+| Proof | Steps | VeriPB, no hints for deletions | VeriPB | Lean |
+|---|---|---|---|---|
+| `mc2024_track3_092` | 139,366 | 19.2 s | 3.5 s | 0.45 s |
+| `mc2024_track3_152` | 89,110 | > 45 s | 2.9 s | 0.40 s |
 
 ## Tests
 
 - `tests/certify`: `lit` tests, ctest `test-certify`. Small CNFs, one for each part, and wrong proofs. They need the checker:
   `-DCERTIFY_EXECUTABLE=.../certify`, by default the one in `../ganak/lean`. Without it, only writing the proofs is tested.
+  `-DVERIPB_EXECUTABLE=.../veripb` for the converted ones, version 3. For the fuzzer: the environment variable `VERIPB`.
 - `lean/Certify/Test.lean` in Ganak: unit tests of the checker, run by `lake build`. Also that no axioms were added.
 - `../count_fuzzer/fuzz.py --preprocess-only --proof`.
 

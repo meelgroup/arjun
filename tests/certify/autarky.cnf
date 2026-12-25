@@ -1,8 +1,10 @@
 c the clauses with 3, 4 and 5 are satisfied for each 1 and 2
 c RUN: %arjun --certify %t.pf --autarky 1 %s > %t.log
 c RUN: %accepts '2^0 * count of the output on 2 variables' %s %t.pf
+c RUN: %veripb 0 %s %t.pf
 c RUN: %arjun --certify %t.pf --autarky 0 %s > %t.log
 c RUN: %accepts '2^0 * count of the output on 2 variables' %s %t.pf
+c RUN: %veripb 0 %s %t.pf
 p cnf 5 6
 1 2 0
 3 4 5 1 0

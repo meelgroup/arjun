@@ -76,6 +76,11 @@ class Converter:
     def rup(self, lits, hints):
         return self.add(f"rup {constraint(lits)} : {' '.join(['~', *map(str, hints)])}")
 
+    def delete(self, i, hints):
+        """VeriPB checks that the rest implies the clause. Without the hints it searches"""
+        self.log(f"del id {i} : : subproof\nrup >= 1 : {' '.join(map(str, [-1, *hints]))} ;\nqed : -1")
+        self.last += 2
+
     def ids(self, rule, ids):
         for i in range(0, len(ids), 1000):
             self.log(f"{rule} {' '.join(map(str, ids[i:i + 1000]))}")
@@ -97,8 +102,9 @@ class Converter:
         assert nums[0] == len(ids), f"wrong ID: {' '.join(w)}"
         z = nums.index(0)
         c = self.mapped(nums[1:z])
-        ids.append(None if c is None else self.rup(c, [ids[h] for h in nums[z + 1:-1] if ids[h] is not None]))
-        return ids[-1]
+        hints = [ids[h] for h in nums[z + 1:-1] if ids[h] is not None]
+        ids.append(None if c is None else self.rup(c, hints))
+        return ids[-1], hints
 
     def new_var(self, lits, ids):
         x = self.next_var
@@ -149,29 +155,39 @@ class Converter:
                 ids += [None, None]
             else:
                 lemmas.append(self.step(w, ids))
-        lemmas = [i for i in lemmas if i is not None]
+        implied = [ids[int(i)] if i != "0" else None for i in w[2:]]
+        lemmas = [x for x in lemmas if x[0] is not None]
         self.skipped += sum(1 for line in lines if line[:1] in ("q", "f"))
-        self.remove_input(lemmas)
+        self.remove_input(implied, lemmas)
         self.out.write("output EQUIENUMERABLE FILE ;\nconclusion NONE ;\nend pseudo-Boolean proof ;\n")
 
-    def remove_input(self, lemmas):
-        self.ids("core id", [i for _, made in self.new_vars for i, _ in made] + lemmas)
+    def remove_input(self, implied, lemmas):
+        self.ids("core id", [i for _, made in self.new_vars for i, _ in made] + [i for i, _ in lemmas])
         # All variables get their definition in one step: "sel" implies them, then it is set
-        equal = []
+        equal, of_var = [], {}
         for v, l in self.sub.items():
             for a, b in ((-v, l), (v, -l)):
                 self.last += 1
                 self.log(f"red 1 ~sel {constraint([a, b])} : sel -> 0")
                 equal.append((self.last, v, l))
+                of_var.setdefault(v, []).append(self.last)
         if equal:
             sel = self.add("red 1 sel >= 1 : sel -> 1 " + " ".join(f"{var(v)} -> {term(l)}" for v, l in self.sub.items()))
             self.ids("core id", [i for i, _, _ in equal] + [sel])
-        self.ids("del id", [i for i in range(1, len(self.clauses) + 1) if i not in self.kept])
+        for i, (c, by) in enumerate(zip(self.clauses, implied), 1):
+            if i in self.kept:
+                continue
+            if any(-l in c for l in c):
+                self.log(f"del id {i}")
+                continue
+            hints = [e for l in c for e in of_var.get(abs(l), [])]
+            self.delete(i, ([sel, *hints] if hints else []) + ([] if by is None else [by]))
         for i, v, l in equal:
             self.log(f"del id {i} : {var(v)} -> {term(l)}")
         if equal:
             self.log(f"del id {sel} : sel -> 1")
-        self.ids("del id", lemmas[::-1])
+        for i, hints in reversed(lemmas):
+            self.delete(i, hints)
         for x, made in reversed(self.new_vars):
             for i, value in reversed(made):
                 self.log(f"del id {i} : {var(x)} -> {value}")
