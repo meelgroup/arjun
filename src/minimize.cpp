@@ -30,6 +30,7 @@
 #include "arjun.h"
 #include "time_mem.h"
 #include "constants.h"
+#include "log_file.h"
 
 using namespace ArjunInt;
 using namespace CMSat;
@@ -86,10 +87,11 @@ bool Minimize::set_zero_weight_lits(const ArjunNS::SimplifiedCNF& cnf) const {
     return solver->okay();
 }
 
-bool Minimize::preproc_and_duplicate(const ArjunNS::SimplifiedCNF& orig_cnf) {
+bool Minimize::preproc_and_duplicate(const ArjunNS::SimplifiedCNF& orig_cnf, LogFile& log) {
     assert(!already_duplicated);
     if (conf.simp && !set_zero_weight_lits(orig_cnf)) return false;
     if (conf.simp && !simplify()) return false;
+    log.stop(*solver);
     get_incidence();
     duplicate_problem(orig_cnf);
     if (conf.simp && !simplify_bve_only()) return false;
@@ -108,12 +110,15 @@ bool Minimize::preproc_and_duplicate(const ArjunNS::SimplifiedCNF& orig_cnf) {
 
 void Minimize::run_minimize(ArjunNS::SimplifiedCNF& cnf, bool all_indep) {
     double start_time = cpuTime();
+    LogFile log(conf.certify_logs, &CertifyLogs::minimize, cnf);
+    log.start(*solver, cnf.get_clauses().size());
     fill_solver(cnf);
     init();
-    if (!preproc_and_duplicate(cnf)) goto end;
+    if (!preproc_and_duplicate(cnf, log)) goto end;
     backward_round();
 
     end:
+    log.stop(*solver);
     if (all_indep) {
         verb_print(2, "[arjun] All variables are independent, filling opt_sampl_vars to all vars.");
         cnf.set_all_opt_indep();
@@ -172,5 +177,6 @@ ArjunNS::Arjun::IndepInfo Minimize::run_minimize_info(ArjunNS::SimplifiedCNF& cn
     std::erase_if(info.backbone, pred);
 
     info.free_vars = empty_sampling_vars;
+    info.dropped = dropped;
     return info;
 }

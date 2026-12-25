@@ -1,0 +1,5 @@
+c XOR clauses are refused with a message
+c RUN: %expect_exit 1 %arjun %s > %t.log 2>&1
+c RUN: grep -q "^ERROR: XOR clauses ('x' lines) are not supported in the CNF$" %t.log
+p cnf 2 1
+x1 2 0

@@ -58,6 +58,7 @@ ArjunInt::Config conf;
 std::unique_ptr<ArjunNS::Arjun> arjun;
 string input_file;
 string output_file;
+string certify_file;
 
 ArjunNS::SimpConf simp_conf;
 ArjunNS::Arjun::ElimToFileConf etof_conf;
@@ -83,8 +84,10 @@ double cover_bce_ticks = 5000;
 double cover_orig_budget = 50;
 bool cover_done = false;
 int use_brute_force_synth = 1;
-int do_unate_def = true;
+int do_unate_def = false;
 int do_backward = true;
+int aig_rw_interp = 1;
+int aig_rw_final = 1;
 string debug_minim;
 int mode = 0;
 unique_ptr<FieldGen> fg = nullptr;
@@ -170,6 +173,8 @@ void add_arjun_options() {
     myopt("--seed", conf.seed, "Random seed");
     myopt("--mpfrprec", mpfr_precision, "MPFR precision in bits");
 
+    myopt("--certify", certify_file, "Simplify as for ganak --compile, and write a proof of it to this file, see spec-certify.md");
+
     // synth main
     myflag("--synth", synthesis, "Run synthesis");
     myflag("--2qbf", qbf2, "Solve the 2QBF: forall the 'a' (or 'c p show') vars, exists the rest. Exits with 10 (true) or 20 (false). If an output file is given, the Skolem functions are written to it");
@@ -181,6 +186,10 @@ void add_arjun_options() {
     myopt("--coversls", cover_conf.sls_flips, "Covering shortens a refinement by local search before --coverminimsat: at most this many flips of existentials per round, every clause staying satisfied. 0 = off");
     myopt("--coverslsstall", cover_conf.sls_stall, "--coversls stops after this many flips that find no better model");
     myopt("--coverminimsat", cover_conf.sat_minim, "Covering shortens a refinement by SAT calls for a model of the same input whose existentials satisfy more clauses");
+    myopt("--covernoycls", cover_conf.no_y_cls, "After the first input with no output, covering gives its input solver the clauses, so that it only picks inputs that have an output");
+    myopt("--covercomps", cover_conf.components, "Covering covers the clauses that share no output apart");
+    myopt("--coverkeep", cover_conf.keep_covered, "A covering run that gives up still removes the components it covered, and defines their outputs");
+    myopt("--coverfunblocks", cover_conf.fun_blocks, "Covering's Skolem functions test the earlier models in sqrt(rounds) blocks. 0 = one chain");
     myopt("--coverticks", cover_ticks, "A covering run gives up after this many million ticks of SAT solver work. 0 = no limit, negative = no such run. The 1st runs are short, the long one is cover(ticks=N) of --cstrategy");
     myopt("--maxsat", mconf.maxsat_better_ctx, "Use maxsat to find better counterexamples during Cegr");
     myopt("--synthpuura", do_puura,"Rounds of Puura, the CNF simplification, for synthesis and 2QBF. 0 = off");
@@ -218,6 +227,10 @@ void add_arjun_options() {
         "cover(ticks=N) is a covering run of N million ticks, never the last. "
         "Params: max_repairs, samples, seed, min_gain_split, "
         "max_depth, sampler_fixed_conflicts, and other CegrConf fields.");
+
+    myopt("--aigrwinterp", aig_rw_interp, "Simplify the AIGs after extend and backward (interpolation)");
+    myopt("--aigrwsynth", mconf.aig_rewrite, "Rewrite the AIGs before Cegr, at its restarts and in its bve strategy");
+    myopt("--aigrwfinal", aig_rw_final, "Rewrite (and balance) the final AIGs before writing them");
 
     // Restarting
     myopt("--crestart", mconf.restart,
@@ -350,6 +363,7 @@ void add_arjun_options() {
     myopt("--bveclsmaxsz", simp_conf.bve_cls_max_size, "BVE: refuse a var that occurs in a clause longer than this. 0 = no limit");
     myopt("--bveschedtouched", simp_conf.bve_sched_only_touched, "BVE: only schedule vars whose clauses changed since BVE last looked. 0 = schedule every eligible var");
     myopt("--bvetieminocc", simp_conf.bve_tie_min_occ, "BVE: among equal-size clauses, take first the one whose rarest var occurs the least. 0 = order them by clause ID");
+    myopt("--puurabackbone", simp_conf.do_backbone_puura, "Backbone in Puura's simplification");
     myopt("--backbonelucky", simp_conf.backbone_lucky, "CaDiCaL's lucky phases in cadiback's backbone");
     myopt("--ccnrbudget", simp_conf.backbone_ccnr_mems_limitM, "Mems budget, in millions, for each CCNR local search try that pre-filters backbone candidates. If no model is found, cadiback must test every variable");
     myopt("--puuradistill", simp_conf.puura_distill, "Distillation inside Puura's simplification strategy. 1 = as scheduled, 0 = drop every distill token, 2 = drop only the ones that run before the first occ-bve");
@@ -475,15 +489,18 @@ void check_2qbf_univ_clause(const ArjunNS::SimplifiedCNF& cnf) {
     }
 }
 
-void check_cnf_sat(const ArjunNS::SimplifiedCNF& cnf) {
+bool is_sat(const ArjunNS::SimplifiedCNF& cnf) {
     CMSat::SATSolver solver;
     solver.set_verbosity(0);
     solver.set_find_xors(false);
     solver.new_vars(cnf.nVars());
     for(const auto& cl: cnf.get_clauses()) solver.add_clause(cl);
     for(const auto& cl: cnf.get_red_clauses()) solver.add_red_clause(cl);
-    CMSat::lbool ret = solver.solve();
-    if (ret == CMSat::l_False) {
+    return solver.solve() != CMSat::l_False;
+}
+
+void check_cnf_sat(const ArjunNS::SimplifiedCNF& cnf) {
+    if (!is_sat(cnf)) {
         if (qbf2) qbf2_result(cnf, false);
         cout << "c o [arjun] Input CNF is UNSAT!" << endl;
         exit(EXIT_FAILURE);
@@ -692,14 +709,14 @@ void do_synth_2qbf() {
     if (etof_conf.do_extend_indep && !cnf.all_ys_defined()) {
         arjun->standalone_extend_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-extend_synth.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "extend_synth"));
     }
 
     if (do_backward && !cnf.all_ys_defined()) {
         arjun->standalone_backward_round_synth(cnf, iconf);
         if (!conf.debug_synth.empty()) cnf.write_aig_defs_to_file(conf.debug_synth + "-minim_idep_synt.aig");
-        cnf.simplify_aigs(conf.verb);
+        if (aig_rw_interp) cnf.simplify_aigs(conf.verb);
         SLOW_DEBUG_DO(check_stage(cnf, "minim_idep_synt"));
     }
 
@@ -722,7 +739,7 @@ void do_synth_2qbf() {
         unate_def();
     }
 
-    cnf.rewrite_aigs(conf.verb);
+    if (mconf.aig_rewrite) cnf.rewrite_aigs(conf.verb);
     SLOW_DEBUG_DO(check_stage(cnf, "rewrite_aigs"));
     if (use_brute_force_synth && !cnf.all_ys_defined()) {
         verb_print(1, "[arjun] Synthesis: brute-force decision trees");
@@ -743,7 +760,7 @@ void do_synth_2qbf() {
 
     // Final output-side compaction, with balance: nothing downstream
     // re-encodes these into a repair loop, so the smallest form wins.
-    cnf.rewrite_aigs(conf.verb, true);
+    if (aig_rw_final) cnf.rewrite_aigs(conf.verb, true);
     auto final_cnf = cnf;
     final_cnf.clear_orig_sampl_defs(); // final should not have orig sampl set defined
     if (!output_file.empty()) {
@@ -764,6 +781,58 @@ void do_synth_2qbf() {
         const auto cex = cnf.get_2qbf_cex();
         qbf2_result(cnf, cex.empty(), cex);
     }
+}
+
+// Proofs number the clauses by their place in the file, add_clause() drops some
+struct CertifiedCNF : ArjunNS::SimplifiedCNF {
+    using SimplifiedCNF::SimplifiedCNF;
+    vector<vector<CMSat::Lit>> in_file;
+    void add_clause(const vector<CMSat::Lit>& cl) {
+        in_file.push_back(cl);
+        SimplifiedCNF::add_clause(cl);
+    }
+};
+
+// Minimization, simplification and extension, with a proof
+void do_certify() {
+    CertifiedCNF input(fg);
+    input.set_need_aig();
+    read_in_a_file(input_file, &input, etof_conf.all_indep, fg);
+    if (input.get_weighted() || input.get_num_no_touch()) {
+        cout << "ERROR: --certify does not take weights or 'c p no-touch'" << endl;
+        exit(EXIT_FAILURE);
+    }
+    ArjunNS::SimplifiedCNF cnf = input;
+    const bool sat = is_sat(cnf);
+    if (sat) arjun->set_certify_log(certify_file);
+    ArjunNS::Arjun::IndepInfo minimized;
+    if (sat && do_backward) {
+        auto min_cnf = cnf;
+        minimized = arjun->standalone_minimize_indep_info(min_cnf, iconf, false);
+        auto factor = fg->one();
+        for (size_t i = 0; i < minimized.free_vars.size(); i++) *factor += *factor;
+        release_assert(*factor == *min_cnf.get_multiplier_weight());
+        auto cls = min_cnf.get_clauses();
+        cnf.set_all_clauses(std::move(cls), {});
+        cnf.set_sampl_vars(min_cnf.get_sampl_vars(), true);
+        cnf.set_opt_sampl_vars(min_cnf.get_sampl_vars());
+    }
+    cnf.set_orig_clauses(input.get_clauses());
+    cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
+    if (sat) {
+        auto sc = simp_conf;
+        sc.keep_empty_sampl = true;
+        for (int i = 0; i < do_puura; i++) cnf = arjun->standalone_get_simplified_cnf(cnf, sc);
+        if (etof_conf.do_autarky) arjun->standalone_autarky(cnf);
+        if (etof_conf.do_extend_indep && cnf.get_opt_sampl_vars().size() != cnf.nVars())
+            arjun->standalone_extend_sampl_set(cnf, iconf);
+    }
+    std::string err;
+    if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, certify_file, err)) {
+        cout << "ERROR: --certify: " << err << endl;
+        exit(EXIT_FAILURE);
+    }
+    cout << "c o [arjun] wrote the proof to '" << certify_file << "'" << endl;
 }
 
 void do_backward_pass() {
@@ -928,7 +997,13 @@ int main(int argc, char** argv) {
         cout << "ERROR: the output file for the functions must end in .aig or .v, or be /dev/null" << endl;
         exit(EXIT_FAILURE);
     }
-    if (synthesis || qbf2) {
+    if (!certify_file.empty()) {
+        if (synthesis || qbf2 || !output_file.empty()) {
+            cout << "ERROR: --certify takes only an input file, and no --synth or --2qbf" << endl;
+            exit(EXIT_FAILURE);
+        }
+        do_certify();
+    } else if (synthesis || qbf2) {
         do_synth_2qbf();
     } else {
         do_backward_pass();

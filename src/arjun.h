@@ -894,6 +894,10 @@ public:
             rational = true;
             mpz_class tail;
             if (!parse_int(tail, str, at, line_no)) return false;
+            if (tail == 0) {
+                std::cerr << "PARSE ERROR! Division by zero in the weight At line " << line_no << std::endl;
+                return false;
+            }
             val = mpq_class(head)/mpq_class(tail);
         } else {
             val = head;
@@ -1186,10 +1190,10 @@ public:
 
     Field& operator*=(const Field& other) final {
         const auto& od = static_cast<const FComplex&>(other);
-        mpq_class r = real;
-        mpq_class i = imag;
-        real = r*od.real-i*od.imag;
-        imag = r*od.imag+i*od.real;
+        // other can be *this
+        const mpq_class r = real*od.real-imag*od.imag;
+        imag = real*od.imag+imag*od.real;
+        real = r;
         return *this;
     }
 
@@ -1197,12 +1201,10 @@ public:
         const auto& od = static_cast<const FComplex&>(other);
         if (od.is_zero()) throw std::runtime_error("Division by zero");
         mpq_class div = od.imag*od.imag+od.real*od.real;
-        mpq_class r = real;
-        mpq_class i = imag;
-        real = r*od.real+i*od.imag;
-        real /= div;
-        imag = i*od.real-r*od.imag;
+        const mpq_class r = real*od.real+imag*od.imag;
+        imag = imag*od.real-real*od.imag;
         imag /= div;
+        real = r/div;
         return *this;
     }
 
@@ -1598,6 +1600,7 @@ public:
         assert(defs.size() >= nvars);
         return defs.size();
     }
+    [[nodiscard]] bool get_orig_sampl_vars_set() const { return orig_sampl_vars_set; }
     [[nodiscard]] const auto& get_orig_sampl_vars() const { assert(orig_sampl_vars_set); return orig_sampl_vars; }
     [[nodiscard]] const auto& get_orig_clauses() const { return orig_clauses; }
     [[nodiscard]] const auto& get_opt_sampl_vars() const { return opt_sampl_vars; }
@@ -1718,8 +1721,12 @@ public:
     void start_with_clean_sampl_vars();
     void check_var(const uint32_t v) const;
     void check_clause(const std::vector<CMSat::Lit>& cl) const;
-    void add_xor_clause(const std::vector<uint32_t>&, bool) const { exit(EXIT_FAILURE); }
-    void add_xor_clause(const std::vector<CMSat::Lit>&, bool) const { exit(EXIT_FAILURE); }
+    void add_xor_clause(const std::vector<uint32_t>&, bool) const { no_xor_clauses(); }
+    void add_xor_clause(const std::vector<CMSat::Lit>&, bool) const { no_xor_clauses(); }
+    [[noreturn]] static void no_xor_clauses() {
+        std::cerr << "ERROR: XOR clauses ('x' lines) are not supported in the CNF" << std::endl;
+        exit(EXIT_FAILURE);
+    }
     // Normalize: sort+unique to drop duplicate literals; return false if the
     // clause is a tautology (x ∨ ¬x) and should be skipped.
     static bool normalize_clause(std::vector<CMSat::Lit>& cl) {
@@ -2131,6 +2138,7 @@ public:
         int inv_guess = 0;
         int32_t max_repairs = std::numeric_limits<int32_t>::max();
         uint32_t restart = 10000;
+        int aig_rewrite = 1; // AIG rewriting before Cegr, at its restarts and in its bve strategy
         int check_repair = 0;
         std::string ganak_binary; // to check if count of error formula is strictly monotonic
 
@@ -2178,12 +2186,18 @@ public:
         uint32_t sls_flips = 0; // before sat_minim, per round: flips of a local search that keeps every clause true, for fewer helpers with a false y part
         uint32_t sls_stall = 30; // sls stops after this many flips with no better model
         uint32_t stats_every = 1000; // rounds
+        // The synthesis-specific parts, switchable for ablation
+        bool no_y_cls = true; // after the first X with no Y, x_solver gets the clauses: it then only picks an X with a Y
+        bool components = true; // clauses that share no y are covered apart
+        bool keep_covered = true; // a run that gives up still removes the components it covered, and defines their ys
+        bool fun_blocks = true; // "an earlier model works" of the functions in sqrt(rounds) blocks; false: one chain
     };
 
     struct IndepInfo {
         std::vector<std::pair<CMSat::Lit, CMSat::Lit>> eq_lits;
         std::vector<CMSat::Lit> backbone;
         std::vector<uint32_t> free_vars;
+        std::vector<uint32_t> dropped; // by the backward pass, in this order: each is determined by what was left then
     };
 
     /// Standalone functions
@@ -2213,6 +2227,33 @@ public:
     // that rule out the X with no model. weighted_as_x: the weighted opt
     // sampling vars are taken as sampling ones. Returns the clauses removed, net
     int64_t standalone_cover_drop(SimplifiedCNF& cnf, const ElimToFileConf& etof_conf);
+
+    // For standalone_certify(): simplification from now on logs why it is right, to files that start with this name. They
+    // can be huge. Certification reads and deletes them, without them it has to search for the proof
+    void set_certify_log(const std::string& prefix);
+
+    // Writes a proof (spec-certify.md) that cnf and its definitions have the projected models of input: the clauses
+    // as they are in the file. unsat: that input has no model, cnf only gives the variables. Also that the sampling set
+    // determines the opt sampling set. Not for weights. False, with the reason in err, if it cannot
+    struct Certified {
+        // The output over the variables of input, as the proof has it
+        std::vector<std::vector<int>> cls;
+        // For each clause of cnf its place in cls, or gone: satisfied by an autarky
+        static constexpr size_t gone = SIZE_MAX;
+        std::vector<size_t> places;
+        // For each variable of cnf its literal in cls, then those of the projection that are equivalent to it. None if an
+        // autarky set it: then it is one of defs
+        std::vector<std::vector<int>> classes;
+        // The definitions. Variable n+1 is true, n+2+i is the AND of the two literals of def_nodes[i]
+        std::vector<std::pair<int, int>> def_nodes;
+        std::vector<std::pair<int, int>> defs; // variable, literal
+    };
+    bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
+        const std::string& fname, std::string& err, Certified* certified = nullptr);
+    // Also that the minimization is right. input has the projection sampl, minimized is what
+    // standalone_minimize_indep_info() did to it, and cnf was made from input with the sampling set that this gave
+    bool standalone_certify_indep(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
+        const std::vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err);
 
     //Set config
     void set_verb(uint32_t verb);

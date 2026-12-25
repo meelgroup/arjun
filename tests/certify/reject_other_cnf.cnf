@@ -1,0 +1,12 @@
+c the proof of another CNF
+c REQUIRES: certify
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: sed "s/^2 -3 0/2 3 0/" %s > %t.cnf
+c RUN: %rejects 'line [0-9]*' %t.cnf %t.pf
+p cnf 5 5
+-1 -2 3 0
+1 -3 0
+2 -3 0
+4 -5 0
+-4 5 0
+c p show 1 2 3 4 0

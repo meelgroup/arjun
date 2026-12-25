@@ -26,6 +26,8 @@ def find_arjun_time(fname):
     arjun_sha1 = None
     sbva_sha1 = None
     cms_sha1 = None
+    cadical_sha1 = None
+    cadiback_sha1 = None
 
     input_vars = None
     start_to_define_vars = None
@@ -95,6 +97,14 @@ def find_arjun_time(fname):
                 match = re.search(r'CMS SHA1:\s*(\w+)', line)
                 if match:
                     cms_sha1 = match.group(1)
+            if cadical_sha1 is None and "c o CaDiCaL SHA1:" in line:
+                match = re.search(r'CaDiCaL SHA1:\s*(\w+)', line)
+                if match:
+                    cadical_sha1 = match.group(1)
+            if cadiback_sha1 is None and "c o CadiBack SHA1:" in line:
+                match = re.search(r'CadiBack SHA1:\s*(\w+)', line)
+                if match:
+                    cadiback_sha1 = match.group(1)
 
             if "start do_synthesis" in line:
                 if input_vars is None and "[get-var-types] Num input vars:" in line:
@@ -190,6 +200,8 @@ def find_arjun_time(fname):
         "arjun_sha1": arjun_sha1,
         "sbva_sha1": sbva_sha1,
         "cms_sha1": cms_sha1,
+        "cadical_sha1": cadical_sha1,
+        "cadiback_sha1": cadiback_sha1,
         "input_vars": input_vars,
         "start_to_define_vars": start_to_define_vars,
         "orig_total_vars": orig_total_vars,
@@ -500,6 +512,40 @@ def finalize_2qbf(entry):
     entry["mem_out"] = int(any(has_mem_out(parts[k]) for k in ("out_pre", "out_solve") if k in parts))
 
 
+# test-synth -u of the functions a run wrote: ok, wrong, or unknown (e.g. timed out)
+def verify_result(fname):
+    with open(fname, "r", errors="replace") as f:
+        for line in f:
+            if "SUCCESS: AIGs are verified CORRECT" in line or "No AIG-defined variables found" in line \
+                    or "Original CNF is UNSAT" in line:
+                return "ok"
+            if "AIGs are INCORRECT" in line or line.startswith("ERROR") or "ASSERTION FAILURE" in line:
+                return "wrong"
+    return "unknown"
+
+
+# final AIG size, and the largest one seen along the way (rewriter inputs, restart guesses)
+def aig_sizes(fname):
+    out = None
+    ands = None
+    peak = None
+    with open(fname, "r", errors="replace") as f:
+        for line in f:
+            m = re.search(r'\[aig-io\] Writing (\d+) AIG nodes(?: \((\d+) AND\))?', line)
+            if m:
+                out = int(m.group(1))
+                ands = int(m.group(2)) if m.group(2) else None
+            m = re.search(r'AIG simplify: before (\d+)k nodes', line)
+            n = int(m.group(1)) * 1000 if m else None
+            m = re.search(r'\[aig-rw\] .*n:(\d+)->', line) or \
+                re.search(r'guess AIGs compacted: (\d+) ->', line)
+            if m:
+                n = int(m.group(1))
+            if n is not None and (peak is None or n > peak):
+                peak = n
+    return {"out_aig_nodes": out, "out_aig_ands": ands, "aig_peak_nodes": peak}
+
+
 def timeout_parse(fname):
     t = None
     signal = None
@@ -617,6 +663,19 @@ def read_file(fname, files, existing=None):
         files[base]["solved_by"] = arjun_solved_by(fname)
         files[base]["cegr_runs"] = arjun_cegr_runs(fname)
         files[base].update(arjun_def_steps(fname))
+        files[base].update(aig_sizes(fname))
+        return
+
+    if fname.endswith(".out_verify"):
+        files[base]["verified"] = verify_result(fname)
+        return
+
+    # aiger_to_verilog.py's line on CADET's certificate
+    if fname.endswith(".out_aighdr"):
+        with open(fname, "r", errors="replace") as f:
+            m = re.search(r'c aiger M \d+ I \d+ O \d+ A (\d+)', f.read())
+        if m:
+            files[base]["out_aig_nodes"] = files[base]["out_aig_ands"] = int(m.group(1))
         return
 
     if fname.endswith(".out_cadet"):
@@ -642,6 +701,8 @@ COLUMNS = [
     ("arjun_sha1",              "TEXT"),
     ("sbva_sha1",               "TEXT"),
     ("cms_sha1",                "TEXT"),
+    ("cadical_sha1",            "TEXT"),
+    ("cadiback_sha1",           "TEXT"),
     ("input_vars",              "INTEGER"),
     ("start_to_define_vars",    "INTEGER"),
     ("orig_total_vars",         "INTEGER"),
@@ -672,6 +733,11 @@ COLUMNS = [
     ("decided_by",              "TEXT"),
     # --synth: what defined the last var, see arjun_solved_by()
     ("solved_by",               "TEXT"),
+    ("verified",                "TEXT"),
+    # out_aig_nodes: arjun's count has the leaves too, CADET's is AIGER's A. out_aig_ands: ANDs only
+    ("out_aig_nodes",           "INTEGER"),
+    ("out_aig_ands",            "INTEGER"),
+    ("aig_peak_nodes",          "INTEGER"),
     # --synth: JSON of the CEGR strategies that ran, see arjun_cegr_runs()
     ("cegr_runs",               "TEXT"),
     # covering runs (orig, --2qbf only: orig clauses, simp: after Puura, late: after

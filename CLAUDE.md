@@ -65,7 +65,7 @@ logs and DB both, for `--synth` and `--2qbf` alike:
 Cluster runs are set up in `../pbs-scripts/`: `creator_synth.sh` +
 `run-synth-trillium.slurm` (`--synth`), `creator_2qbf.sh` +
 `run-2qbf-trillium.slurm` (`--2qbf`). The creator holds the binary name
-(`arjun_<arjun>_<sbva>_<cms>`, 8-char SHAs), `opts_arr` of configs, benchmark
+(`arjun_<arjun>_<sbva>_<cms>_<cadical>_<cadiback>`, 8-char SHAs), `opts_arr` of configs, benchmark
 set, per-job timeout; the slurm `--time` must cover configs x files / cores x
 timeout. When a change wants a cluster run, propose edits to these, keeping
 their patterns -- never change them without asking.
@@ -218,6 +218,10 @@ with several counters, through `../arjun/build/arjun` and
 `../ganak/build/ganak` with random `--coverdrop` options, and compares. About
 half of its brummayer CNFs give coverdrop components to drop or replace.
 
+For changes to Puura or `certify.cpp`, also `../count_fuzzer/fuzz.py --preprocess-only --proof`, 16 wide: the
+proofs of `arjun --certify`, checked by `certify --arjun` of `../ganak/lean`. Without `--proof` it compares counts too.
+`tests/certify/*.cnf` are `lit` tests of it (ctest `test-certify`), cmake needs `CERTIFY_EXECUTABLE` for them to check the proofs.
+
 All must pass before reporting a change as complete.
 
 ## Source layout (`src/`)
@@ -233,6 +237,8 @@ All must pass before reporting a change as complete.
   into components by the ys they share, `CoverComponent` covers one:
   `x_solver` picks an X, `y_solver` finds a Y for it. Config:
   `Arjun::CoverConf` in `arjun.h`, like `CegrConf`.
+- `certify.{h,cpp}` — `--certify`: the proof that Puura kept the projected models, and that the
+  definitions are right. `ImpliedProver` writes the LRAT steps. Format: `spec-certify.md`, plan: `plan-certify-arjun.md`.
 - `verilog.{h,cpp}` — `write_verilog()` / `read_verilog()` of AIG defs as
   one module of single-bit nets (port `xN` is var N-1). Behind
   `SimplifiedCNF::write_aig_def_to_verilog()` / `read_aig_defs_from_verilog()`.
@@ -247,7 +253,9 @@ All must pass before reporting a change as complete.
   suppression, k-ary AND/OR fusion, ITE / MUX3 detection.
 - `puura.{h,cpp}` — SharpSAT-td-derived simplification.
 - `autarky.cpp`, `backward.cpp`, `extend.cpp`, `minimize.cpp`,
-  `unate_def.cpp` — independent-set extraction passes.
+  `unate_def.cpp` — independent-set extraction passes. unate_def is off by
+  default (`--unatedef 1`): job 3098219 gained 1 without it, and the 2QBF
+  job 2862431 one verdict.
 - `metasolver.h`, `metasolver2.h`, `cachedsolver.h` — SAT-solver wrappers
   used by cegr.
 - `test_aig_rewrite.cpp`, `test_aig_to_cnf.cpp`, `test-synth.cpp` —
@@ -315,3 +323,22 @@ Expected workflow:
 Default loop for a tricky bug: fuzz → delta-debug the failing CNF with
 `cnf_delta.py` → rebuild with `SLOW_DEBUG` (and `VERBOSE_DEBUG` if needed) →
 valgrind / gdb on the minimized CNF.
+
+## Releasing
+
+Release in dependency order: CaDiCaL → CadiBack → CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
+can only pin a release tag that exists, so each waits for the one before it to
+be tagged. Every release, of every one of them:
+- Pins: every dependency `CMakeLists.txt` fetches from GitHub points at its
+  newest release tag (`release/vX.Y.Z`), or at a commit SHA for repos that have
+  no releases. Never `master`/`main`: a release must build the same code forever.
+- Nix: `nix flake update <inputs>` (outside the sandbox), so `flake.lock` locks
+  the same releases as the pins. Commit `flake.lock`.
+- Bump the version (`CMakeLists.txt`, and `pyproject.toml` if there is one).
+- PR develop → master; wait for ALL CI (Intel macOS, Windows, ARM, wheels, Nix);
+  merge; annotated tag `release/vX.Y.Z` on the merge commit, message "<Name> X.Y.Z".
+  The tag builds the binaries (`release.yml`) and, where there is a Python
+  module, publishes wheels + sdist to PyPI (`python-wheels.yml`). Then replace
+  the generated release notes (`gh release edit TAG --notes-file ...`).
+- Here: the pins are in `CMakeLists.txt`, at each `FetchContent_Declare()`.
+  Flake inputs: cryptominisat, meel-cadiback, sbva, treedecomp.

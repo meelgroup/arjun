@@ -826,8 +826,10 @@ void Cegr::bve_and_substitute() {
     }
     assert(aigs.size() == to_define.size());
 
-    AIGRewriter rw;
-    rw.rewrite_all(aigs, conf.verb);
+    if (mconf.aig_rewrite) {
+        AIGRewriter rw;
+        rw.rewrite_all(aigs, conf.verb);
+    }
     encode_aigs_to_formulas(aigs, start_time);
 
     verb_print(1, COLYEL "[cegr] BVE and substitute done."
@@ -915,8 +917,10 @@ void Cegr::init_from_guess() {
     assert(aigs.size() == to_define.size());
 
     const size_t nodes_before = AIG::count_aig_nodes_fast(aigs);
-    AIGRewriter rw;
-    rw.rewrite_all(aigs, conf.verb);
+    if (mconf.aig_rewrite) {
+        AIGRewriter rw;
+        rw.rewrite_all(aigs, conf.verb);
+    }
     const size_t nodes_after = AIG::count_aig_nodes_fast(aigs);
     verb_print(1, COLYEL "[cegr-restart] guess AIGs compacted: "
         << nodes_before << " -> " << nodes_after << " nodes ("

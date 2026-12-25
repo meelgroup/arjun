@@ -36,6 +36,8 @@
 #include "config.h"
 #include "backward.h"
 #include "cover_synth.h"
+#include "certify.h"
+#include "cms_log.h"
 #include "cover_drop.h"
 #include "minimize.h"
 #include "GitSHA1.h"
@@ -177,6 +179,21 @@ DLL_PUBLIC int64_t Arjun::standalone_cover_drop(SimplifiedCNF& cnf, const ElimTo
     }
     CoverDrop cover(arjdata->conf, cnf, univ, etof_conf, gate_def);
     return cover.run();
+}
+
+DLL_PUBLIC void Arjun::set_certify_log(const std::string& prefix) {
+    arjdata->conf.certify_logs = std::make_shared<CertifyLogs>(CertifyLogs{.prefix = prefix});
+}
+
+DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
+        const bool unsat, const std::string& fname, std::string& err, Certified* certified) {
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified);
+}
+
+DLL_PUBLIC bool Arjun::standalone_certify_indep(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
+        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err) {
+    const IndepChange change{sampl, minimized};
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change);
 }
 
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {
@@ -1474,7 +1491,9 @@ DLL_PUBLIC void SimplifiedCNF::write_aig_defs(ofstream& out) const {
 
     // 2. Write number of nodes
     uint32_t num_nodes = id_to_node.size();
-    cout << "c o [aig-io] Writing " << num_nodes << " AIG nodes to file." << endl;
+    uint32_t num_ands = 0;
+    for (const auto& [id, a] : id_to_node) num_ands += a->type == AIGT::t_and;
+    cout << "c o [aig-io] Writing " << num_nodes << " AIG nodes (" << num_ands << " AND) to file." << endl;
     out.write((char*)&num_nodes, sizeof(num_nodes));
 
     // 3. Write each node postorder (children first). AND nodes carry their two

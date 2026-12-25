@@ -390,6 +390,7 @@ void Backward::backward_round() {
         b.test_indic = &indic_var;
         b.test_var = &test_var;
         b.max_confl = conf.backw_max_confl;
+        b.verb = conf.verb;
 
         fast_backw_calls++;
         if (conf.verb > 5) {
@@ -421,6 +422,7 @@ void Backward::backward_round() {
         for(const auto& var: non_indep_vars) {
             assert(var < orig_num_vars);
             unknown_set[var] = 0;
+            dropped.push_back(var);
             not_indep++;
         }
         quick_pop_ok = false;
