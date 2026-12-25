@@ -1,0 +1,7 @@
+c no clauses
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: %accepts '2^2 * count of the output on 0 variables' %s %t.pf
+c RUN: %arjun --certify %t.pf --backward 0 --extend 0 %s > %t.log
+c RUN: %veripb 0 %s %t.pf
+p cnf 3 0
+c p show 1 2 0

@@ -1,0 +1,8 @@
+c the CNF has the empty clause
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: grep -q '^o 1 ' %t.pf
+c RUN: %accepts '2^0 * count of the output on 1 variables' %s %t.pf
+p cnf 2 2
+1 2 0
+0
+c p show 1 0

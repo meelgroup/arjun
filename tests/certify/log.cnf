@@ -1,0 +1,21 @@
+c Certification reads the logs of CMS, if it has them, and deletes them
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: %accepts 'count of the output on 3 variables' %s %t.pf
+c RUN: not ls %t.pf.cms0
+c RUN: not grep 'not usable' %t.log
+c RUN: not grep 'certify. log.*eliminated: 0 ' %t.log
+p cnf 8 13
+-1 -2 4 0
+1 -4 0
+2 -4 0
+4 3 -5 0
+-4 5 0
+-3 5 0
+-6 5 1 0
+6 -5 0
+6 -1 0
+7 6 2 0
+-7 8 0
+7 -8 0
+1 2 3 7 8 0
+c p show 1 2 3 0

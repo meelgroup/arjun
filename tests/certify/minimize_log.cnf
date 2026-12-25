@@ -1,0 +1,19 @@
+c 2 is a failed literal, then 1 is one, then 3 and 4 are equivalent. With the log of the minimization nothing is left for a 2nd round
+c RUN: %arjun --verb 2 --certify %t.pf %s > %t.log
+c RUN: grep 'variable dropped from the projection max confl: 0 left: 0/' %t.log
+c RUN: not grep 'variable dropped from the projection max confl: 0 left: [1-9]' %t.log
+c RUN: not ls %t.pf.cms0
+c RUN: %accepts 'count of the output' %s %t.pf
+c RUN: %veripb 1 %s %t.pf
+p cnf 9 10
+2 5 6 0
+2 5 -6 0
+2 -5 6 0
+2 -5 -6 0
+-2 1 7 0
+-2 1 -7 0
+-1 3 -4 0
+-1 -3 4 0
+3 8 9 0
+-8 -9 0
+c p show 1 2 3 4 8 9 0

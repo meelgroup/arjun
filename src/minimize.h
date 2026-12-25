@@ -28,6 +28,8 @@
 
 namespace ArjunInt {
 
+class LogFile;
+
 struct Minimize : public Backward
 {
     Minimize(const Config& _conf, const ArjunNS::Arjun::InterpConf& _iconf) : Backward(_conf, _iconf) {}
@@ -48,7 +50,7 @@ struct Minimize : public Backward
     void order_sampl_set_for_simp();
 
     [[nodiscard]] bool set_zero_weight_lits(const ArjunNS::SimplifiedCNF& cnf) const;
-    bool preproc_and_duplicate(const ArjunNS::SimplifiedCNF& orig_cnf);
+    bool preproc_and_duplicate(const ArjunNS::SimplifiedCNF& orig_cnf, LogFile& log);
 
     void run_minimize(ArjunNS::SimplifiedCNF& cnf, bool all_indep);
     ArjunNS::Arjun::IndepInfo run_minimize_info(ArjunNS::SimplifiedCNF& cnf, bool all_indep);

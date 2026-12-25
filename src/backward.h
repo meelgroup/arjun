@@ -46,6 +46,7 @@ struct Backward
     bool already_duplicated = false;
     std::vector<uint32_t> sampling_vars;
     std::vector<uint32_t> empty_sampling_vars;
+    std::vector<uint32_t> dropped; // by backward_round(), in this order
     std::set<uint32_t> no_touch;
 
     std::vector<char> seen;

@@ -218,6 +218,10 @@ with several counters, through `../arjun/build/arjun` and
 `../ganak/build/ganak` with random `--coverdrop` options, and compares. About
 half of its brummayer CNFs give coverdrop components to drop or replace.
 
+For changes to Puura or `certify.cpp`, also `../count_fuzzer/fuzz.py --preprocess-only --proof`, 16 wide: the
+proofs of `arjun --certify`, checked by `certify --arjun` of `../ganak/lean`. Without `--proof` it compares counts too.
+`tests/certify/*.cnf` are `lit` tests of it (ctest `test-certify`), cmake needs `CERTIFY_EXECUTABLE` for them to check the proofs.
+
 All must pass before reporting a change as complete.
 
 ## Source layout (`src/`)
@@ -233,6 +237,8 @@ All must pass before reporting a change as complete.
   into components by the ys they share, `CoverComponent` covers one:
   `x_solver` picks an X, `y_solver` finds a Y for it. Config:
   `Arjun::CoverConf` in `arjun.h`, like `CegrConf`.
+- `certify.{h,cpp}` — `--certify`: the proof that Puura kept the projected models, and that the
+  definitions are right. `ImpliedProver` writes the LRAT steps. Format: `spec-certify.md`, plan: `plan-certify-arjun.md`.
 - `verilog.{h,cpp}` — `write_verilog()` / `read_verilog()` of AIG defs as
   one module of single-bit nets (port `xN` is var N-1). Behind
   `SimplifiedCNF::write_aig_def_to_verilog()` / `read_aig_defs_from_verilog()`.
@@ -320,7 +326,7 @@ valgrind / gdb on the minimized CNF.
 
 ## Releasing
 
-Release in dependency order: CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
+Release in dependency order: CaDiCaL → CadiBack → CryptoMiniSat → Arjun → ApproxMC → Ganak. A project
 can only pin a release tag that exists, so each waits for the one before it to
 be tagged. Every release, of every one of them:
 - Pins: every dependency `CMakeLists.txt` fetches from GitHub points at its
@@ -334,6 +340,5 @@ be tagged. Every release, of every one of them:
   The tag builds the binaries (`release.yml`) and, where there is a Python
   module, publishes wheels + sdist to PyPI (`python-wheels.yml`). Then replace
   the generated release notes (`gh release edit TAG --notes-file ...`).
-- Here: `CMakeLists.txt` still fetches cryptominisat, sbva, treedecomp, ... at
-  `master`: pin them like ApproxMC's `declare_pinned_deps()` does. Flake inputs:
-  cryptominisat, cadiback, sbva, treedecomp.
+- Here: the pins are in `CMakeLists.txt`, at each `FetchContent_Declare()`.
+  Flake inputs: cryptominisat, meel-cadiback, sbva, treedecomp.

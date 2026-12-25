@@ -36,6 +36,7 @@
 #include "puura.h"
 #include "arjun.h"
 #include "constants.h"
+#include "log_file.h"
 
 using namespace ArjunNS;
 using namespace ArjunInt;
@@ -80,13 +81,14 @@ void Puura::backbone(SimplifiedCNF& cnf, int64_t max_confl) {
     verb_print(1, "[arjun-backbone] done, T: " << (cpuTime() - my_time));
 }
 
-std::unique_ptr<SATSolver> Puura::fill_solver(const SimplifiedCNF& cnf) const {
+std::unique_ptr<SATSolver> Puura::fill_solver(const SimplifiedCNF& cnf, LogFile* log) const {
     auto solver = std::make_unique<SATSolver>();
     set_cms_opts(*solver, conf);
     solver->set_verbosity(conf.verb);
     solver->set_prefix("c o ");
     solver->set_find_xors(false);
     assert(solver->nVars() == 0); // Solver here is empty
+    if (log) log->start(*solver, cnf.get_clauses().size());
 
     // Inject original CNF
     solver->new_vars(cnf.nVars());
@@ -128,7 +130,8 @@ SimplifiedCNF Puura::get_fully_simplified_renumbered_cnf(
         verb_print(5, "[w-debug] orig opt sampl var: " << v+1);
 
     print_cnf_shape("in", cnf);
-    auto solver = fill_solver(cnf);
+    LogFile log(conf.certify_logs, &CertifyLogs::logs, cnf);
+    auto solver = fill_solver(cnf, &log);
     set_zero_weight_lits(cnf, solver);
     verb_print(3, "Running "<< __PRETTY_FUNCTION__);
     solver->set_renumber(true);
@@ -278,6 +281,8 @@ SimplifiedCNF Puura::get_fully_simplified_renumbered_cnf(
 
     // Return final one
     auto ret_cnf = cnf.get_cnf(solver, new_sampl_vars, new_empty_sampl_vars, conf.verb);
+    log.stop(*solver);
+    solver.reset();
     ret_cnf.set_backbone_done(backbone_done);
     print_cnf_shape("out", ret_cnf);
     ret_cnf.check_no_touch_mapping();

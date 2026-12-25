@@ -1,0 +1,16 @@
+c 4 is the XOR of 1, 2 and 3
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: grep -q '^q ' %t.pf
+c RUN: %accepts '2^0 * count of the output on 3 variables' %s %t.pf
+c RUN: %arjun --certify %t.pf --backward 0 --extend 0 %s > %t.log
+c RUN: %veripb 0 %s %t.pf
+p cnf 4 8
+1 2 3 -4 0
+1 2 -3 4 0
+1 -2 3 4 0
+-1 2 3 4 0
+-1 -2 3 -4 0
+-1 2 -3 -4 0
+1 -2 -3 -4 0
+-1 -2 -3 4 0
+c p show 1 2 3 4 0

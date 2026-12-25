@@ -1,0 +1,11 @@
+c 1 is equivalent to 4, which is not in the projection
+c RUN: %arjun --certify %t.pf %s > %t.log
+c RUN: grep -q '^q ' %t.pf
+c RUN: %accepts '2^0 * count of the output on 2 variables' %s %t.pf
+p cnf 6 5
+1 -4 0
+-1 4 0
+4 2 5 0
+-4 -2 6 0
+-5 -6 0
+c p show 1 2 0
