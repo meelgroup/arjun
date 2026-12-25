@@ -106,6 +106,8 @@ private:
     void attach(const std::vector<int>& cl, uint64_t id, int gate = 0);
     void enqueue(int l, uint32_t reason);
     uint32_t propagate(); // the false clause, or no_reason
+    uint32_t propagate_watches(std::vector<std::vector<Watch>>& all, int f);
+    uint32_t propagate_near(int v);
     void undo(size_t to);
     [[nodiscard]] int find_split(const std::vector<int>& cl) const;
     // The false clause, once the literals of cl are false. Adds a step for each case that is closed
@@ -123,7 +125,7 @@ private:
     uint64_t empty_id = 0;
     std::vector<int> lits;
     std::vector<Cl> cls;
-    std::vector<std::vector<Watch>> watches;
+    std::vector<std::vector<Watch>> watches, gate_watches;
     std::vector<int8_t> vals;
     std::vector<uint32_t> reason, trail_pos;
     std::vector<uint64_t> unit_id; // of the variables set without assumptions
@@ -131,10 +133,13 @@ private:
     std::vector<Gate> gates; // by variable, a 0: none, b 0: it is a
     uint32_t num_gates = 0;
     std::vector<int> gate_of; // by clause
+    std::vector<std::vector<uint32_t>> cls_of_gate;
     // If only_near, the definitions of other variables than those of the clause are left out: they are most of the work
     bool only_near = false;
     std::vector<uint32_t> near;
     uint32_t near_now = 0;
+    std::vector<std::vector<uint32_t>> near_cls; // the clauses of the near definitions, by variable
+    std::vector<int> near_vars; // that have any
     std::vector<char> seen;
     std::vector<int> trail;
     size_t qhead = 0;

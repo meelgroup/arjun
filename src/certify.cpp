@@ -192,9 +192,9 @@ private:
     vector<int64_t> conclusion;
 };
 
-ImpliedProver::ImpliedProver(StepLog& _steps, const uint32_t num_vars) : steps(_steps), watches(2 * ((size_t)num_vars + 1)),
+ImpliedProver::ImpliedProver(StepLog& _steps, const uint32_t num_vars) : steps(_steps), watches(2 * ((size_t)num_vars + 1)), gate_watches(watches.size()),
     vals(num_vars + 1, 0), reason(num_vars + 1, no_reason), trail_pos(num_vars + 1, 0), unit_id(num_vars + 1, 0),
-    gates(num_vars + 1), near(num_vars + 1, 0), seen(num_vars + 1, 0) {}
+    gates(num_vars + 1), cls_of_gate(num_vars + 1), near(num_vars + 1, 0), near_cls(num_vars + 1), seen(num_vars + 1, 0) {}
 ImpliedProver::~ImpliedProver() = default;
 
 size_t ImpliedProver::ClauseHash::operator()(const vector<int>& cl) const {
@@ -227,32 +227,56 @@ void ImpliedProver::enqueue(const int l, const uint32_t from) {
 uint32_t ImpliedProver::propagate() {
     while (qhead < trail.size()) {
         const int f = -trail[qhead++];
-        auto& ws = watches[idx(f)];
-        size_t j = 0;
-        for (size_t i = 0; i < ws.size(); i++) {
-            const Watch w = ws[i];
-            if (val(w.blocker) > 0) { ws[j++] = w; continue; }
-            if (only_near && gate_of[w.cl] && near[gate_of[w.cl]] != near_now) { ws[j++] = w; continue; }
-            int* c = &lits[cls[w.cl].start];
-            const uint32_t size = cls[w.cl].size;
-            if (c[0] == f) std::swap(c[0], c[1]);
-            if (val(c[0]) > 0) { ws[j++] = {w.cl, c[0]}; continue; }
-            uint32_t k = 2;
-            while (k < size && val(c[k]) < 0) k++;
-            if (k < size) {
-                std::swap(c[1], c[k]);
-                watches[idx(c[1])].push_back({w.cl, c[0]});
-                continue;
-            }
-            ws[j++] = w;
-            if (val(c[0]) < 0) {
-                while (++i < ws.size()) ws[j++] = ws[i];
-                ws.resize(j);
-                return w.cl;
-            }
-            enqueue(c[0], w.cl);
+        uint32_t confl = propagate_watches(watches, f);
+        if (confl == no_reason) confl = only_near ? propagate_near(std::abs(f)) : propagate_watches(gate_watches, f);
+        if (confl != no_reason) return confl;
+    }
+    return no_reason;
+}
+
+uint32_t ImpliedProver::propagate_watches(vector<vector<Watch>>& all, const int f) {
+    auto& ws = all[idx(f)];
+    size_t j = 0;
+    for (size_t i = 0; i < ws.size(); i++) {
+        const Watch w = ws[i];
+        if (val(w.blocker) > 0) { ws[j++] = w; continue; }
+        int* c = &lits[cls[w.cl].start];
+        const uint32_t size = cls[w.cl].size;
+        if (c[0] == f) std::swap(c[0], c[1]);
+        if (val(c[0]) > 0) { ws[j++] = {w.cl, c[0]}; continue; }
+        uint32_t k = 2;
+        while (k < size && val(c[k]) < 0) k++;
+        if (k < size) {
+            std::swap(c[1], c[k]);
+            all[idx(c[1])].push_back({w.cl, c[0]});
+            continue;
         }
-        ws.resize(j);
+        ws[j++] = w;
+        if (val(c[0]) < 0) {
+            while (++i < ws.size()) ws[j++] = ws[i];
+            ws.resize(j);
+            return w.cl;
+        }
+        enqueue(c[0], w.cl);
+    }
+    ws.resize(j);
+    return no_reason;
+}
+
+// Does not touch the order of the literals: the watches of these clauses are not looked at
+uint32_t ImpliedProver::propagate_near(const int v) {
+    for (const auto& at : near_cls[v]) {
+        int unit = 0;
+        bool open = false;
+        for (uint32_t i = 0; i < cls[at].size && !open; i++) {
+            const int l = lits[cls[at].start + i];
+            if (val(l) < 0) continue;
+            open = val(l) > 0 || unit;
+            unit = l;
+        }
+        if (open) continue;
+        if (!unit) return at;
+        enqueue(unit, at);
     }
     return no_reason;
 }
@@ -268,7 +292,7 @@ int ImpliedProver::find_split(const vector<int>& cl) const {
     vector<int> roots;
     for (const auto& l : cl) if (gates[std::abs(l)].a && !gates[std::abs(l)].b) roots.push_back(std::abs(l));
     std::sort(roots.begin(), roots.end(), [&](int a, int b) { return gates[a].order < gates[b].order; });
-    int max_nodes = 1000;
+    int max_nodes = 10000;
     vector<int> todo;
     while (!roots.empty()) {
         todo.assign(1, std::abs(gates[roots.back()].a));
@@ -335,12 +359,14 @@ void ImpliedProver::attach(const vector<int>& cl, const uint64_t id, const int g
     const uint32_t at = cls.size();
     cls.push_back({lits.size(), (uint32_t)cl.size(), id});
     gate_of.push_back(gate);
+    if (gate) cls_of_gate[gate].push_back(at);
     lits.insert(lits.end(), cl.begin(), cl.end());
     int* c = &lits[cls[at].start];
     std::stable_partition(c, c + cl.size(), [&](int l) { return val(l) >= 0; });
     if (cl.size() > 1) {
-        watches[idx(c[0])].push_back({at, c[1]});
-        watches[idx(c[1])].push_back({at, c[0]});
+        auto& ws = gate ? gate_watches : watches;
+        ws[idx(c[0])].push_back({at, c[1]});
+        ws[idx(c[1])].push_back({at, c[0]});
     }
     if (val(c[0]) < 0) {
         vector<uint64_t> hints;
@@ -380,6 +406,8 @@ vector<uint64_t> ImpliedProver::hints_of(const uint32_t confl, const vector<int>
 
 void ImpliedProver::set_near(const vector<int>& cl) {
     near_now++;
+    for (const auto& v : near_vars) near_cls[v].clear();
+    near_vars.clear();
     vector<int> todo;
     for (const auto& l : cl) if (gates[std::abs(l)].a) todo.push_back(std::abs(l));
     while (!todo.empty()) {
@@ -387,6 +415,11 @@ void ImpliedProver::set_near(const vector<int>& cl) {
         todo.pop_back();
         if (near[v] == near_now) continue;
         near[v] = near_now;
+        for (const auto& at : cls_of_gate[v]) for (uint32_t i = 0; i < cls[at].size; i++) {
+            const int in = std::abs(lits[cls[at].start + i]);
+            if (near_cls[in].empty()) near_vars.push_back(in);
+            near_cls[in].push_back(at);
+        }
         for (const int in : {std::abs(gates[v].a), std::abs(gates[v].b)}) if (in && gates[in].b) todo.push_back(in);
     }
 }
@@ -394,7 +427,7 @@ void ImpliedProver::set_near(const vector<int>& cl) {
 vector<uint64_t> ImpliedProver::hints_by_cases(vector<int>& cl) {
     const size_t top = trail.size(), num_cls = cls.size(), num_lits = lits.size(), size = cl.size();
     for (const auto& l : cl) if (val(l) == 0) enqueue(-l, no_reason);
-    int max_splits = 100;
+    int max_splits = only_near ? 1000 : 100;
     const uint32_t confl = refute(cl, max_splits);
     cl.resize(size);
     vector<uint64_t> hints;
@@ -472,8 +505,8 @@ uint64_t ImpliedProver::prove(vector<int> cl, const int max_confl, bool& unknown
         hints = hints_by_cases(cl);
         if (only_near) {
             only_near = false;
-            if (hints.empty()) hints = hints_by_cases(cl);
-            else stats.near++;
+            if (!hints.empty()) stats.near++;
+            else if (max_confl == 0) hints = hints_by_cases(cl); // a search does this, too
         }
     }
     if (!hints.empty()) stats.propagated++;
