@@ -538,7 +538,6 @@ message(STATUS "PROJECT_VERSION_PATCH: ${PROJECT_VERSION_PATCH}")
 
 option(EMSCRIPTEN "Generate only emscripten JS" OFF)
 if(EMSCRIPTEN)
-    set(BUILD_SHARED_LIBS ON)
     set(NOZLIB ON)
 endif()
 
