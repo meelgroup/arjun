@@ -19,6 +19,8 @@ treewidth-decomposition is _not_ part of Arjun, instead it is
 [here](https://github.com/meelgroup/treedecomp/).
 
 ## How to Build
+You can try out Arjun [from your browser](https://meelgroup.github.io/arjun/).
+
 It is strongly recommended to not build, but to use the precompiled
 binaries as in our [release](https://github.com/meelgroup/arjun/releases).
 The second best thing to use is Nix. Simply [install
