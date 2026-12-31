@@ -112,6 +112,36 @@ c o [arjun] All done. T: 1.04
 Arjun does not write an output file in this mode; the reduced projection set
 is printed to stdout as `c p show ... 0`.
 
+## Certified preprocessing: `--certify`
+Arjun can write a proof that its preprocessing for model counting is correct. A
+checker written and proved correct in [Lean 4](https://lean-lang.org) verifies
+it, so you don't have to trust Arjun. The checker is part of
+[GANAK](https://github.com/meelgroup/ganak):
+
+```shell
+(cd ganak/lean && lake build)     # once: builds the checker
+./arjun --certify out.proof input.cnf
+ganak/lean/.lake/build/bin/certify --arjun input.cnf out.proof
+```
+
+The checker prints `s CERTIFIED PREPROCESSING`, and how the counts relate:
+
+```plain
+c o [certify] count of the input = 2^1 * count of the output on 2 variables
+s CERTIFIED PREPROCESSING
+```
+
+The proof covers the simplification and the changes of the projection set. It
+contains the simplified CNF, no separate output file is written. Weights and
+`c p no-touch` are not supported here. The format is described in
+[spec-certify.md](spec-certify.md); `scripts/certify_to_veripb.py` converts
+proofs for [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) 3, without
+the changes of the projection set.
+
+To certify the count itself, preprocessing included and also for weighted
+counting, use `ganak --certify`, see
+[GANAK's README](https://github.com/meelgroup/ganak#certified-counts-certify).
+
 ## Headers / DIMACS extensions
 Beyond the standard `p cnf` header and clauses, Arjun's DIMACS parser
 understands the following comment-style extensions:
