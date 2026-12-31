@@ -1,7 +1,7 @@
 c The output is derived as CMS did, if it has a log: nothing to search for
 c RUN: %arjun --certify %t.pf --backward 0 --extend 0 %s > %t.log
 c RUN: %accepts 'count of the output' %s %t.pf
-c RUN: %generic %s %t.pf
+c RUN: %unicert %t.cert %s --backward 0 --extend 0
 c RUN: %veripb 0 %s %t.pf
 c RUN: not grep 'from the logs.*searched: [1-9]' %t.log
 p cnf 21 87

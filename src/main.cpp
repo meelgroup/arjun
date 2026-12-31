@@ -59,6 +59,7 @@ std::unique_ptr<ArjunNS::Arjun> arjun;
 string input_file;
 string output_file;
 string certify_file;
+string unicert_file;
 
 ArjunNS::SimpConf simp_conf;
 ArjunNS::Arjun::ElimToFileConf etof_conf;
@@ -174,6 +175,7 @@ void add_arjun_options() {
     myopt("--mpfrprec", mpfr_precision, "MPFR precision in bits");
 
     myopt("--certify", certify_file, "Simplify as for ganak --compile, and write a proof of it to this file, see spec-certify.md");
+    myopt("--unicert", unicert_file, "As --certify, but writes one certificate for the generic checker in https://github.com/chris-ai1/model-counting-proof-language");
 
     // synth main
     myflag("--synth", synthesis, "Run synthesis");
@@ -795,16 +797,25 @@ struct CertifiedCNF : ArjunNS::SimplifiedCNF {
 
 // Minimization, simplification and extension, with a proof
 void do_certify() {
+    const bool uni = !unicert_file.empty();
+    const string option = uni ? "--unicert" : "--certify";
+    // The certificate gets its name only when it is complete
+    const string file = uni ? unicert_file + ".tmp" : certify_file;
+    auto fail = [&](const string& m) {
+        if (uni) remove(file.c_str());
+        cout << "ERROR: " << option << ": " << m << endl;
+        exit(EXIT_FAILURE);
+    };
+    if (uni) remove(unicert_file.c_str());
     CertifiedCNF input(fg);
     input.set_need_aig();
     read_in_a_file(input_file, &input, etof_conf.all_indep, fg);
     if (input.get_weighted() || input.get_num_no_touch()) {
-        cout << "ERROR: --certify does not take weights or 'c p no-touch'" << endl;
-        exit(EXIT_FAILURE);
+        fail("weights and 'c p no-touch' are not supported");
     }
     ArjunNS::SimplifiedCNF cnf = input;
     const bool sat = is_sat(cnf);
-    if (sat) arjun->set_certify_log(certify_file);
+    if (sat) arjun->set_certify_log(file);
     ArjunNS::Arjun::IndepInfo minimized;
     if (sat && do_backward) {
         auto min_cnf = cnf;
@@ -827,12 +838,17 @@ void do_certify() {
         if (etof_conf.do_extend_indep && cnf.get_opt_sampl_vars().size() != cnf.nVars())
             arjun->standalone_extend_sampl_set(cnf, iconf);
     }
-    std::string err;
-    if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, certify_file, err)) {
-        cout << "ERROR: --certify: " << err << endl;
-        exit(EXIT_FAILURE);
+    ArjunNS::Arjun::UniCert cert;
+    if (uni) {
+        cert.out = fopen(file.c_str(), "wb");
+        if (!cert.out) fail("cannot write " + file);
+        fputs("library simplify\n", cert.out);
     }
-    cout << "c o [arjun] wrote the proof to '" << certify_file << "'" << endl;
+    std::string err;
+    if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, file, err, uni ? &cert : nullptr))
+        fail(err);
+    if (uni && (fclose(cert.out) != 0 || rename(file.c_str(), unicert_file.c_str()) != 0)) fail("cannot write " + unicert_file);
+    cout << "c o [arjun] wrote the proof to '" << (uni ? unicert_file : certify_file) << "'" << endl;
 }
 
 void do_backward_pass() {
@@ -997,9 +1013,13 @@ int main(int argc, char** argv) {
         cout << "ERROR: the output file for the functions must end in .aig or .v, or be /dev/null" << endl;
         exit(EXIT_FAILURE);
     }
-    if (!certify_file.empty()) {
+    if (!certify_file.empty() || !unicert_file.empty()) {
         if (synthesis || qbf2 || !output_file.empty()) {
-            cout << "ERROR: --certify takes only an input file, and no --synth or --2qbf" << endl;
+            cout << "ERROR: --certify and --unicert take only an input file, and no --synth or --2qbf" << endl;
+            exit(EXIT_FAILURE);
+        }
+        if (!certify_file.empty() && !unicert_file.empty()) {
+            cout << "ERROR: --certify and --unicert cannot be used together" << endl;
             exit(EXIT_FAILURE);
         }
         do_certify();

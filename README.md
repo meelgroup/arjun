@@ -136,9 +136,18 @@ contains the simplified CNF, no separate output file is written. Weights and
 `c p no-touch` are not supported here. The format is described in
 [spec-certify.md](spec-certify.md); `scripts/certify_to_veripb.py` converts
 proofs for [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) 3, without
-the changes of the projection set. `scripts/certify_to_generic.py` converts
-all of it for a [generic checker](https://github.com/chris-ai1/model-counting-proof-language)
-that knows nothing about CNFs, only functions of a library proven in Lean.
+the changes of the projection set.
+
+With `--unicert` instead, Arjun writes one certificate for a
+[generic checker](https://github.com/chris-ai1/model-counting-proof-language)
+that knows nothing about preprocessing, only functions of a library proven in
+Lean. It prints `PROVEN`, the simplified CNF with its projection set, and the k
+for which the count of the input is 2^k times that of the simplified CNF:
+
+```shell
+./arjun --unicert out.cert input.cnf
+check-simplify out.cert input.cnf
+```
 
 To certify the count itself, preprocessing included and also for weighted
 counting, use `ganak --certify`, see

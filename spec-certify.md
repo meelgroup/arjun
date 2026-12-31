@@ -25,7 +25,7 @@ Text: `arjun 1`, then one line each, in this order. Variables 1..n and the claus
   at the end, and none of its new variables may be defined.
 - Checked by `certify --arjun` in `../ganak/lean`, which is proved correct. It says on which line and in which part a proof is wrong.
 - `scripts/certify_to_veripb.py` converts it for VeriPB 3, without the changes of the projection.
-- `scripts/certify_to_generic.py` converts it for a generic checker, with them.
+- `--unicert` writes the same steps for a generic checker instead, see `src/certify_format.cpp`.
 - An input without a model has the empty clause as G.
 - Autarky needs no rule: the clauses it satisfies are left out of G, its variables are `d` lines with a constant.
 - Not covered: weights. With a circuit of Ganak they are, see `Weighted.lean` there.

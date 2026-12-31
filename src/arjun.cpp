@@ -186,14 +186,15 @@ DLL_PUBLIC void Arjun::set_certify_log(const std::string& prefix) {
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
-        const bool unsat, const std::string& fname, std::string& err, Certified* certified) {
-    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified);
+        const bool unsat, const std::string& fname, std::string& err, Certified* certified, UniCert* unicert) {
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified, nullptr, unicert);
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify_indep(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
-        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err) {
+        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err,
+        UniCert* unicert) {
     const IndepChange change{sampl, minimized};
-    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change);
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change, unicert);
 }
 
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {

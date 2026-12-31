@@ -25,6 +25,7 @@
 #pragma once
 
 #include "arjun.h"
+#include "certify_format.h"
 #include "config.h"
 #include <cstdio>
 #include <functional>
@@ -38,7 +39,7 @@ namespace ArjunInt {
 struct CadicalProver;
 
 // Proves clauses from a set of them, each by unit propagation if that is enough, otherwise with CaDiCaL. Writes the
-// steps as LRAT text. Literals are as in DIMACS.
+// steps. Literals are as in DIMACS.
 // The steps of one part of the proof, in a file: only at its end it is known which of them are needed
 class StepLog {
 public:
@@ -48,9 +49,8 @@ public:
     StepLog& operator=(const StepLog&) = delete;
 
     void add(uint64_t id, const std::vector<int>& cl, const std::vector<uint64_t>& hints);
-    // Appends to out the steps that ids need, with new IDs, also in ids, then forgets all. written: called after each.
-    // False if the file does not work
-    [[nodiscard]] bool finish(std::string& out, std::vector<uint64_t>& ids, const std::function<void()>& written);
+    // Writes the steps that ids need to out, with new IDs, also in ids, then forgets all. False if the file does not work
+    [[nodiscard]] bool finish(ProofFormat& out, std::vector<uint64_t>& ids);
 
 private:
     void put(uint64_t n);
@@ -157,9 +157,10 @@ struct IndepChange {
 };
 
 // Proves that cnf and its definitions have the projected models of input, the clauses as they are in the file.
-// See spec-certify.md. False, with the reason in err, if it cannot.
+// See spec-certify.md, or with unicert in the other format. False, with the reason in err, if it cannot.
 bool write_certificate(const ArjunNS::SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input,
         bool unsat, const std::string& fname, const Config& conf, std::string& err,
-        ArjunNS::Arjun::Certified* certified, const IndepChange* change = nullptr);
+        ArjunNS::Arjun::Certified* certified, const IndepChange* change = nullptr,
+        ArjunNS::Arjun::UniCert* unicert = nullptr);
 
 }

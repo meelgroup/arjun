@@ -3,7 +3,7 @@ c RUN: %arjun --certify %t.pf %s > %t.log
 c RUN: grep -q '^n ' %t.pf
 c RUN: grep -q '^d ' %t.pf
 c RUN: %accepts '2^0 * count of the output on 2 variables' %s %t.pf
-c RUN: %generic %s %t.pf
+c RUN: %unicert %t.cert %s
 c RUN: %veripb 2 %s %t.pf
 c RUN: %arjun --certify %t.pf --backward 0 --extend 0 %s > %t.log
 c RUN: %veripb 0 %s %t.pf
