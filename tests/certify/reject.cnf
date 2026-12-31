@@ -2,6 +2,7 @@ c proofs that are wrong, and where
 c REQUIRES: certify
 c RUN: printf 'arjun 1\nq 3 1 2 4\n11 -3 9 0 2 3 6 0\n12 3 -9 0 7 8 1 0\ne 2 11 12\nf 4 5 0\ne 2 5 4\no 5 1 2 3 4 5\ni 5 1 2 3 4 5\n' > %t.pf
 c RUN: %accepts '2^1 * count of the output on 2 variables' %s %t.pf
+c RUN: %generic %s %t.pf
 c RUN: printf 'arjun 1\nq 2 1 2\ne 0\no 5 1 2 3 4 5\ni 5 1 2 3 4 5\n' > %t.pf
 c RUN: %rejects 'line 3: .* variable 3 is determined' %s %t.pf
 c RUN: printf 'arjun 1\nq 3 1 2 4\n11 -3 9 0 2 3 6 0\n12 3 -9 0 7 8 1 0\ne 2 12 11\no 5 1 2 3 4 5\ni 5 1 2 3 4 5\n' > %t.pf

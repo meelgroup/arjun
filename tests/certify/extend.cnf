@@ -2,10 +2,12 @@ c variables outside of the projection that are functions of it are added after t
 c RUN: %arjun --certify %t.pf %s > %t.log
 c RUN: sed '1,/^o /d' %t.pf | grep -q '^q '
 c RUN: %accepts "count of the output on" %s %t.pf
+c RUN: %generic %s %t.pf
 c RUN: %arjun --certify %t.pf --extend 0 %s > %t.log
 c RUN: sed '1,/^o /d' %t.pf > %t.after
 c RUN: %expect_exit 1 grep '^q ' %t.after
 c RUN: %accepts "count of the output on" %s %t.pf
+c RUN: %generic %s %t.pf
 p cnf 12 8
 -8 -7 0
 -11 7 -4 0

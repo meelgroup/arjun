@@ -4,6 +4,7 @@ c RUN: grep 'variable dropped from the projection max confl: 0 left: 0/' %t.log
 c RUN: not grep 'variable dropped from the projection max confl: 0 left: [1-9]' %t.log
 c RUN: not ls %t.pf.cms0
 c RUN: %accepts 'count of the output' %s %t.pf
+c RUN: %generic %s %t.pf
 c RUN: %veripb 1 %s %t.pf
 p cnf 9 10
 2 5 6 0
