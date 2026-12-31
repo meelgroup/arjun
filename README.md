@@ -149,6 +149,8 @@ for which the count of the input is 2^k times that of the simplified CNF:
 check-simplify out.cert input.cnf
 ```
 
+If the name ends in `.gz`, the certificate is compressed with `gzip`; the checker reads that, too.
+
 To certify the count itself, preprocessing included and also for weighted
 counting, use `ganak --certify`, see
 [GANAK's README](https://github.com/meelgroup/ganak#certified-counts-certify).

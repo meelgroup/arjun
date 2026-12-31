@@ -2254,6 +2254,10 @@ public:
     struct UniCert {
         std::FILE* out = nullptr;
         int64_t next = 0;           // the next address
+        // Opens the file `temp` for the certificate `name`: if that ends in .gz, what is written to it goes through gzip. nullptr
+        // if it cannot. close() is false if something could not be written
+        static std::FILE* open(const std::string& name, const std::string& temp);
+        static bool close(const std::string& name, std::FILE* f);
         // The certificate goes on with a search on the output. Otherwise this is its end, for the library "simplify"
         bool for_search = false;
 

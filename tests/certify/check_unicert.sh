@@ -7,6 +7,11 @@ shift 4
 [ "$check" = none ] && exit 0
 out=$("$check" "$cert" "$cnf")
 case $out in PROVEN\ *) ;; *) echo "the generic checker says: $out" >&2; exit 1;; esac
+# Compressed, it is the same
+"$arjun" --unicert "$cert.gz" "$@" "$cnf" > "$cert.log" || exit 1
+gzip -dc "$cert.gz" | cmp - "$cert" || exit 1
+out=$("$check" "$cert.gz" "$cnf")
+case $out in PROVEN\ *) ;; *) echo "compressed, the generic checker says: $out" >&2; exit 1;; esac
 grep -v ' := follows ' "$cert" > "$cert.bad"
 out=$("$check" "$cert.bad" "$cnf")
 case $out in REJECTED\ *) ;; *) echo "without a step, the generic checker says: $out" >&2; exit 1;; esac

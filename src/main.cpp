@@ -840,14 +840,14 @@ void do_certify() {
     }
     ArjunNS::Arjun::UniCert cert;
     if (uni) {
-        cert.out = fopen(file.c_str(), "wb");
+        cert.out = ArjunNS::Arjun::UniCert::open(unicert_file, file);
         if (!cert.out) fail("cannot write " + file);
         fputs("library simplify\n", cert.out);
     }
     std::string err;
     if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, file, err, uni ? &cert : nullptr))
         fail(err);
-    if (uni && (fclose(cert.out) != 0 || rename(file.c_str(), unicert_file.c_str()) != 0)) fail("cannot write " + unicert_file);
+    if (uni && (!ArjunNS::Arjun::UniCert::close(unicert_file, cert.out) || rename(file.c_str(), unicert_file.c_str()) != 0)) fail("cannot write " + unicert_file);
     cout << "c o [arjun] wrote the proof to '" << (uni ? unicert_file : certify_file) << "'" << endl;
 }
 
