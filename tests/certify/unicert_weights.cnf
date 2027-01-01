@@ -1,0 +1,11 @@
+c No certificate for weights, and none is left from an earlier run
+c RUN: echo old > %t.cert
+c RUN: %expect_exit 1 %arjun --mode 1 --unicert %t.cert %s > %t.log
+c RUN: grep 'ERROR: --unicert: weights' %t.log
+c RUN: not ls %t.cert
+c RUN: not ls %t.cert.tmp
+c t wmc
+p cnf 2 1
+c p weight 1 0.3 0
+c p weight -1 0.7 0
+1 2 0

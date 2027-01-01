@@ -186,14 +186,40 @@ DLL_PUBLIC void Arjun::set_certify_log(const std::string& prefix) {
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
-        const bool unsat, const std::string& fname, std::string& err, Certified* certified) {
-    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified);
+        const bool unsat, const std::string& fname, std::string& err, Certified* certified, UniCert* unicert) {
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, certified, nullptr, unicert);
 }
 
 DLL_PUBLIC bool Arjun::standalone_certify_indep(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input,
-        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err) {
+        const bool unsat, const vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err,
+        UniCert* unicert) {
     const IndepChange change{sampl, minimized};
-    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change);
+    return write_certificate(cnf, input, unsat, fname, arjdata->conf, err, nullptr, &change, unicert);
+}
+
+static bool is_gz(const std::string& name) { return name.size() > 3 && name.compare(name.size() - 3, 3, ".gz") == 0; }
+
+DLL_PUBLIC std::FILE* Arjun::UniCert::open(const std::string& name, const std::string& temp) {
+    std::FILE* f = std::fopen(temp.c_str(), "wb");
+#ifdef _WIN32
+    if (is_gz(name) && f) { std::fclose(f); return nullptr; }
+#else
+    if (!is_gz(name) || !f) return f;
+    // Now it is clear that it can be written
+    std::fclose(f);
+    std::string cmd = "gzip -1 > '";
+    for (const char c : temp) if (c == '\'') cmd += "'\\''"; else cmd += c;
+    f = popen((cmd + "'").c_str(), "w");
+#endif
+    return f;
+}
+
+DLL_PUBLIC bool Arjun::UniCert::close(const std::string& name, std::FILE* f) {
+    const bool ok = std::fflush(f) == 0 && std::ferror(f) == 0;
+#ifndef _WIN32
+    if (is_gz(name)) return pclose(f) == 0 && ok;
+#endif
+    return std::fclose(f) == 0 && ok;
 }
 
 DLL_PUBLIC void Arjun::standalone_autarky(SimplifiedCNF& cnf) {

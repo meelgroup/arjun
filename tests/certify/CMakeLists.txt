@@ -7,6 +7,9 @@ endif()
 # VeriPB 3, gitlab.com/MIAOresearch/software/VeriPB. Without it the proofs are converted for it, but not checked
 find_program(VERIPB_EXECUTABLE veripb)
 
+# github.com/chris-ai1/model-counting-proof-language, built with: lake build check-simplify. The same without it
+find_program(CHECK_SIMPLIFY_EXECUTABLE check-simplify HINTS ${arjun_SOURCE_DIR}/../model-counting-proof-language/.lake/build/bin)
+
 configure_file(lit.site.cfg.in lit.site.cfg.in2 @ONLY)
 file(GENERATE
      OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg

@@ -29,8 +29,6 @@
 
 #include <algorithm>
 #include <cadical.hpp>
-#include <charconv>
-#include <fstream>
 #include <functional>
 #include <iomanip>
 #include <map>
@@ -44,12 +42,6 @@ using namespace ArjunNS;
 using CMSat::Lit;
 using std::string;
 using std::vector;
-
-static void put(string& out, const int64_t n) {
-    char num[24];
-    out.append(num, std::to_chars(num, num + sizeof(num), n).ptr);
-    out += ' ';
-}
 
 StepLog::StepLog(string _fname) : fname(std::move(_fname)) {}
 StepLog::~StepLog() {
@@ -76,7 +68,7 @@ void StepLog::add(const uint64_t id, const vector<int>& cl, const vector<uint64_
     buf.clear();
 }
 
-bool StepLog::finish(string& out, vector<uint64_t>& ids, const std::function<void()>& written) {
+bool StepLog::finish(ProofFormat& out, vector<uint64_t>& ids) {
     if (!file) file = fopen(fname.c_str(), "wb");
     if (!file) return false;
     fwrite(buf.data(), 1, buf.size(), file);
@@ -95,19 +87,20 @@ bool StepLog::finish(string& out, vector<uint64_t>& ids, const std::function<voi
         }
         uint64_t next = first_id;
         auto now = [&](const uint64_t id) { return id < first_id ? id : new_id[id - first_id]; };
+        vector<int> cl;
+        vector<uint64_t> hints;
         for (size_t i = 0; i < step_at.size(); i++) {
             if (!new_id[i]) continue;
             new_id[i] = next++;
-            ::put(out, new_id[i]);
             size_t at = step_at[i];
+            cl.clear();
             for (uint64_t n = in.number(at); n > 0; n--) {
                 const uint64_t l = in.number(at);
-                ::put(out, l & 1 ? -(int64_t)(l / 2) : (int64_t)(l / 2));
+                cl.push_back(l & 1 ? -(int)(l / 2) : (int)(l / 2));
             }
-            out += "0 ";
-            for (uint64_t n = in.number(at); n > 0; n--) ::put(out, now(first_id + i - in.number(at)));
-            out += "0\n";
-            written();
+            hints.clear();
+            for (uint64_t n = in.number(at); n > 0; n--) hints.push_back(now(first_id + i - in.number(at)));
+            out.step(new_id[i], cl, hints);
         }
         if (!step_at.empty()) for (auto& id : ids) id = now(id);
     }
@@ -563,7 +556,7 @@ public:
     Output(const SimplifiedCNF& _cnf, bool unsat);
     bool ok() const { return err.empty(); }
     // Writes the definitions, gives the clauses they stand for
-    vector<vector<int>> write_defs(string& out);
+    vector<vector<int>> write_defs(ProofFormat& out);
 
     string err;
     Arjun::Certified r;
@@ -574,7 +567,7 @@ public:
 private:
     struct Def { int lit = 0; const aig_lit* aig = nullptr; };
     void add_classes();
-    void write_def(uint32_t v, string& out);
+    void write_def(uint32_t v, ProofFormat& out);
     int node_lit(const aig_lit& a);
 
     const SimplifiedCNF& cnf;
@@ -683,7 +676,7 @@ int Output::node_lit(const aig_lit& a) {
     return a.neg ? -l : l;
 }
 
-void Output::write_def(const uint32_t v, string& out) {
+void Output::write_def(const uint32_t v, ProofFormat& out) {
     const auto& def = defs.at(v);
     int l = def.lit;
     if (def.aig) {
@@ -698,10 +691,7 @@ void Output::write_def(const uint32_t v, string& out) {
             const int x = node_lit(a->l), y = node_lit(a->r), n = ++num_vars;
             node_of[a->nid] = n;
             r.def_nodes.emplace_back(x, y);
-            out += "n ";
-            put(out, x);
-            put(out, y);
-            out += "0\n";
+            out.define_and(n, {x, y});
             def_cls.push_back({-n, x});
             def_cls.push_back({-n, y});
             def_cls.push_back({n, -x, -y});
@@ -711,15 +701,12 @@ void Output::write_def(const uint32_t v, string& out) {
     }
     const int y = (int)v + 1;
     r.defs.emplace_back(y, l);
-    out += "d ";
-    put(out, y);
-    put(out, l);
-    out += "0\n";
+    out.define(y, l);
     def_cls.push_back({-y, l});
     def_cls.push_back({y, -l});
 }
 
-vector<vector<int>> Output::write_defs(string& out) {
+vector<vector<int>> Output::write_defs(ProofFormat& out) {
     // a definition can use other defined variables: those come first
     std::map<uint32_t, std::set<uint32_t>> uses;
     for (const auto& [v, d] : defs) {
@@ -728,7 +715,7 @@ vector<vector<int>> Output::write_defs(string& out) {
     }
     if (!defs.empty()) {
         true_lit = ++num_vars;
-        out += "n 0\n";
+        out.define_and(true_lit, {});
         def_cls.push_back({true_lit});
     }
     std::map<uint32_t, int> state;
@@ -934,7 +921,8 @@ static void derive_from_logs(ImpliedProver& p, const vector<CertifyLogs::Log>& l
 }
 
 bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<Lit>>& input, const bool unsat,
-        const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change) {
+        const string& fname, const Config& conf, string& err, Arjun::Certified* certified, const IndepChange* change,
+        Arjun::UniCert* unicert) {
     struct RemoveLogs {
         ~RemoveLogs() {
             if (logs) for (auto* list : {&logs->logs, &logs->minimize}) {
@@ -946,12 +934,9 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     } remove_logs{conf.certify_logs};
     const double start = cpuTime();
     // For a circuit they do not matter: it has all models
-    if (!certified && (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one())) { err = "weights are not supported"; return false; }
+    if ((!certified || unicert) && (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one())) { err = "weights are not supported"; return false; }
     Output output(cnf, unsat);
     if (!output.ok()) { err = output.err; return false; }
-    std::ofstream f(fname, std::ios::binary);
-    string out = "arjun 1\n";
-    auto flush = [&] { f.write(out.data(), out.size()); out.clear(); };
     StepLog steps(fname + ".steps");
 
     vector<vector<int>> in;
@@ -959,6 +944,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         in.emplace_back();
         for (const auto& l : cl) in.back().push_back(to_int(l));
     }
+    const int nv = (int)cnf.get_orig_num_vars();
+    auto to_set = [](const auto& vars) { std::set<int> s; for (const auto& v : vars) s.insert((int)v + 1); return s; };
+    std::unique_ptr<ProofFormat> format;
+    if (unicert) format = std::make_unique<UniCertFormat>(*unicert, nv, in, change ? to_set(change->sampl) : to_set(cnf.get_orig_sampl_vars()));
+    else format = std::make_unique<TextFormat>(fname);
+    auto& out = *format;
 
     // the short ones first, they help with the others
     auto prove_all = [&](ImpliedProver& p, const vector<vector<int>>& cls, const char* what, vector<uint32_t> order = {},
@@ -998,17 +989,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         return ids;
     };
     // the end of a part: its steps, and the IDs of what it had to show
-    auto put_ids = [&](const char kind, vector<uint64_t> ids) {
-        if (!steps.finish(out, ids, [&] { if (out.size() > (1U << 20)) flush(); })) { err = "cannot write " + fname + ".steps"; return false; }
-        out += kind;
-        out += ' ';
-        put(out, ids.size());
-        for (const auto& id : ids) put(out, id);
-        out += '\n';
+    auto shown = [&](vector<uint64_t> ids) {
+        if (!steps.finish(out, ids)) { err = "cannot write " + fname + ".steps"; return false; }
+        out.shown(ids);
         return true;
     };
 
-    const int nv = (int)cnf.get_orig_num_vars();
     // The projection becomes `to`, a subset of `from` or a superset: two copies of the CNF that share the smaller one agree
     // on the larger one. first: of the others, those to prove first, in this order. known: units and equivalences, from the
     // logs of the minimization
@@ -1019,10 +1005,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         const auto& small = shrink ? to : from;
         const auto& big = shrink ? from : to;
         release_assert(std::includes(big.begin(), big.end(), small.begin(), small.end()));
-        out += "q ";
-        put(out, to.size());
-        for (const auto& v : to) put(out, v);
-        out += '\n';
+        out.change_projection(small, big, to);
         auto second = [&](const int l) { return small.count(std::abs(l)) ? l : l > 0 ? l + nv + 1 : l - (nv + 1); };
         ImpliedProver p(steps, 2 * nv + 1);
         for (const auto& cl : f_cls) p.add_given(cl);
@@ -1053,9 +1036,8 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         for (const auto& [_, at] : place) add(at);
         const auto ids = prove_all(p, equal, what, order);
         if (!err.empty()) return false;
-        return put_ids('e', ids);
+        return shown(ids);
     };
-    auto to_set = [](const auto& vars) { std::set<int> s; for (const auto& v : vars) s.insert((int)v + 1); return s; };
 
     if (change && !unsat) {
         const auto& m = change->minimized;
@@ -1102,10 +1084,9 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         if (!classes.empty()) {
             vector<uint32_t> cls_of(nv + 1, 0);
             for (uint32_t i = 0; i < classes.size(); i++) {
-                out += "f ";
-                for (const auto& v : classes[i]) { put(out, v); cls_of[v] = i + 1; }
-                out += "0\n";
+                for (const auto& v : classes[i]) cls_of[v] = i + 1;
             }
+            out.flip(classes);
             ImpliedProver p(steps, nv);
             for (const auto& cl : in) p.add_given(cl);
             vector<vector<int>> flipped;
@@ -1123,11 +1104,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             }
             const auto ids = prove_all(p, flipped, "clause with a free variable flipped");
             if (!err.empty()) return false;
-            if (!put_ids('e', ids)) return false;
+            if (!shown(ids)) return false;
         }
     }
 
     {
+        out.output();
         ImpliedProver p(steps, cnf.get_orig_num_vars());
         for (const auto& cl : in) p.add_given(cl);
         auto help = [&](const vector<uint32_t>& hard) {
@@ -1149,11 +1131,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
         };
         const auto ids = prove_all(p, output.r.cls, "clause of the output", {}, help);
         if (!err.empty()) return false;
-        if (!put_ids('o', ids)) return false;
+        if (!shown(ids)) return false;
     }
     const auto def_cls = output.write_defs(out);
     if (certified) *certified = output.r;
     {
+        out.input();
         ImpliedProver p(steps, output.num_vars);
         for (const auto& cl : output.r.cls) p.add_given(cl);
         for (const auto& cl : def_cls) p.add_given(cl, std::abs(cl[0]));
@@ -1164,7 +1147,7 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             replay_log(p, *l, conf);
         const auto ids = prove_all(p, in, "clause of the input");
         if (!err.empty()) return false;
-        if (!put_ids('i', ids)) return false;
+        if (!shown(ids)) return false;
     }
     if (!unsat) {
         const auto indep = to_set(cnf.get_orig_sampl_vars());
@@ -1173,8 +1156,6 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
             if (!output.r.classes.at(v).empty()) ext.insert(std::abs(output.r.classes[v][0]));
         if (!change_proj(output.r.cls, indep, ext, {}, "variable of the extension")) return false;
     }
-    flush();
-    f.close();
-    if (!f) { err = "cannot write " + fname; return false; }
+    if (!out.finish()) { err = "cannot write " + fname; return false; }
     return true;
 }

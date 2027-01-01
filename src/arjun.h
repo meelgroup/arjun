@@ -23,6 +23,7 @@ THE SOFTWARE.
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -2248,12 +2249,36 @@ public:
         std::vector<std::pair<int, int>> def_nodes;
         std::vector<std::pair<int, int>> defs; // variable, literal
     };
+    // For a certificate in the language of github.com/chris-ai1/model-counting-proof-language, instead of the proof above. Its first
+    // line, with the library and its "input" flag, is there already. The input has the sampling set of standalone_certify_indep(),
+    // or else that of cnf.
+    struct UniCert {
+        std::FILE* out = nullptr;
+        int64_t next = 1;           // address 0 is the input
+        // Opens the file `temp` for the certificate `name`: if that ends in .gz, what is written to it goes through gzip. nullptr
+        // if it cannot. close() is false if something could not be written
+        static std::FILE* open(const std::string& name, const std::string& temp);
+        static bool close(const std::string& name, std::FILE* f);
+        // The certificate goes on with a search on the output. Otherwise this is its end, for the library "simplify"
+        bool for_search = false;
+
+        // Of what is there now: the output as a Problem, and the Reduced that compares its count with that of the input
+        int64_t problem = -1;
+        int64_t reduced = -1;
+        // The sampling set of the output, and with for_search the one with the opt ones, both 1.. The Determined that says that
+        // the first gives the others, -1 if there are none
+        std::set<int> shown;
+        std::set<int> determines;
+        int64_t determined = -1;
+    };
+    // fname: without unicert the proof, otherwise only the start of the names of temporary files
     bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
-        const std::string& fname, std::string& err, Certified* certified = nullptr);
+        const std::string& fname, std::string& err, Certified* certified = nullptr, UniCert* unicert = nullptr);
     // Also that the minimization is right. input has the projection sampl, minimized is what
     // standalone_minimize_indep_info() did to it, and cnf was made from input with the sampling set that this gave
     bool standalone_certify_indep(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
-        const std::vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err);
+        const std::vector<uint32_t>& sampl, const IndepInfo& minimized, const std::string& fname, std::string& err,
+        UniCert* unicert = nullptr);
 
     //Set config
     void set_verb(uint32_t verb);

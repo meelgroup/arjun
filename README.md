@@ -138,6 +138,19 @@ contains the simplified CNF, no separate output file is written. Weights and
 proofs for [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) 3, without
 the changes of the projection set.
 
+With `--unicert` instead, Arjun writes one certificate for a
+[generic checker](https://github.com/chris-ai1/model-counting-proof-language)
+that knows nothing about preprocessing, only functions of a library proven in
+Lean. It prints `PROVEN`, the simplified CNF with its projection set, and the k
+for which the count of the input is 2^k times that of the simplified CNF:
+
+```shell
+./arjun --unicert out.cert input.cnf
+check-simplify out.cert input.cnf
+```
+
+If the name ends in `.gz`, the certificate is compressed with `gzip`; the checker reads that, too.
+
 To certify the count itself, preprocessing included and also for weighted
 counting, use `ganak --certify`, see
 [GANAK's README](https://github.com/meelgroup/ganak#certified-counts-certify).
