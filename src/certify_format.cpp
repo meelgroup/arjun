@@ -106,57 +106,37 @@ template<class T> static void add_list(string& out, const T& xs) {
 }
 
 UniCertFormat::UniCertFormat(ArjunNS::Arjun::UniCert& _cert, const int _nvars, const Clauses& _in, const set<int>& _proj) :
-        cert(_cert), nvars(_nvars), in(_in), proj(_proj), last_var(_nvars) {
-    string p = "[[";
-    add_num(p, nvars);
-    p += ",[";
-    for (size_t i = 0; i < in.size(); i++) {
-        if (i > 0) p += ',';
-        add_list(p, in[i]);
-    }
-    p += "]],";
-    add_list(p, proj);
-    p += ']';
-    problem = literal("Problem", p);
-}
+        cert(_cert), nvars(_nvars), in(_in), proj(_proj), last_var(_nvars) {}
 
 void UniCertFormat::flush() {
     fwrite(out.data(), 1, out.size(), cert.out);
     out.clear();
 }
 
-template<class... T> UniCertFormat::Address UniCertFormat::call(const char* fn, const T... args) {
+void UniCertFormat::arg(Address a) { add_num(out, a); }
+void UniCertFormat::arg(const string& value) { out += value; }
+
+template<class... T> UniCertFormat::Address UniCertFormat::call(const char* fn, const T&... args) {
     add_num(out, cert.next);
     out += " := ";
     out += fn;
-    ((out += ' ', add_num(out, args)), ...);
+    ((out += ' ', arg(args)), ...);
     out += '\n';
     if (out.size() > buf_size) flush();
     return cert.next++;
 }
 
-UniCertFormat::Address UniCertFormat::literal(const char* type, const string& value) {
-    add_num(out, cert.next);
-    out += " := literal ";
-    out += type;
-    out += ' ';
-    out += value;
-    out += '\n';
-    if (out.size() > buf_size) flush();
-    return cert.next++;
-}
-
-UniCertFormat::Address UniCertFormat::ints(const vector<int64_t>& xs) {
+string UniCertFormat::ints(const vector<int64_t>& xs) {
     string s;
     add_list(s, xs);
-    return literal("list(int)", s);
+    return s;
 }
 
 // The sum of 2^v for all v in it
-UniCertFormat::Address UniCertFormat::bits(const std::set<int>& vars) {
+string UniCertFormat::bits(const std::set<int>& vars) {
     mpz_class s;
     for (const auto& v : vars) mpz_setbit(s.get_mpz_t(), v);
-    return literal("int", s.get_str());
+    return "=" + s.get_str();
 }
 
 void UniCertFormat::forget(const std::initializer_list<Address> xs) {
@@ -186,9 +166,8 @@ void UniCertFormat::step(uint64_t, const vector<int>& cl, const vector<uint64_t>
 
 void UniCertFormat::learn() {
     if (steps.empty()) return;
-    const Address x = literal("list(Rup)", "[" + steps + "]");
-    const Address d = call("learn", implied, x);
-    forget({implied, x});
+    const Address d = call("learn", implied, "[" + steps + "]");
+    forget({implied});
     implied = d;
     steps.clear();
 }
@@ -250,9 +229,7 @@ void UniCertFormat::define(const int var, const int lit) {
 
 void UniCertFormat::input() {
     part = Part::input;
-    const Address n = literal("int", std::to_string(last_var)), d = literal("list(Def)", "[" + defs + "]");
-    to_defs = call("define", output_problem, n, d);
-    forget({n, d});
+    to_defs = call("define", output_problem, "=" + std::to_string(last_var), "[" + defs + "]");
     with_defs = call("big", to_defs);
     formula = call("formula", with_defs);
     start(formula);
@@ -273,17 +250,15 @@ void UniCertFormat::shown(const vector<uint64_t>& ids) {
     for (auto& p : places) p--;  // -1: always true, there is no clause for it
     switch (part) {
         case Part::change: {
-            const Address x = ints(places);
-            const Address d = call("determined", implied, formula, small, big, x);
-            forget({implied, formula, small, big, x, copies});
+            const Address d = call("determined", implied, formula, small, big, ints(places));
+            forget({implied, formula, copies});
             if (was_output && cert.for_search) {
                 cert.determined = d;
                 cert.determines = to;
                 return;
             }
-            const Address y = ints(vector<int64_t>(to.begin(), to.end()));
-            const Address r = call("reproject", d, problem, y);
-            forget({d, y});
+            const Address r = call("reproject", d, problem, ints(vector<int64_t>(to.begin(), to.end())));
+            forget({d});
             changed(r);
             return;
         }
@@ -300,24 +275,22 @@ void UniCertFormat::shown(const vector<uint64_t>& ids) {
                 for (const auto& l : cl)
                     if (const int g = group[std::abs(l)]; g) by.push_back(places.at(used - 1 - (std::find(here.begin(), here.end(), g) - here.begin())));
             }
-            const Address x = ints(vector<int64_t>(group.begin(), group.end())), y = ints(by);
-            const Address r = call("flips", implied, problem, x, y);
-            forget({implied, formula, x, y});
+            const Address r = call("flips", implied, problem, ints(vector<int64_t>(group.begin(), group.end())), ints(by));
+            forget({implied, formula});
             changed(r);
             return;
         }
         case Part::output: {
-            const Address x = ints(places), y = ints(vector<int64_t>(proj.begin(), proj.end()));
-            output_problem = call("pick", implied, x, y);
+            const string x = ints(places);
+            output_problem = call("pick", implied, x, ints(vector<int64_t>(proj.begin(), proj.end())));
             to_output = call("follows", problem, implied, output_problem, x);
-            forget({implied, formula, x, y});
+            forget({implied, formula});
             return;
         }
         case Part::input: {
-            const Address x = ints(places);
-            const Address to_input = call("follows", with_defs, implied, problem, x);
+            const Address to_input = call("follows", with_defs, implied, problem, ints(places));
             const Address r = call("reduce", to_output, to_defs, to_input);
-            forget({problem, to_output, to_defs, to_input, x, implied, formula, with_defs});
+            forget({problem, to_output, to_defs, to_input, implied, formula, with_defs});
             then(r);
             problem = output_problem;
             was_output = true;

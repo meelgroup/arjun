@@ -82,10 +82,11 @@ public:
 
 private:
     using Address = int64_t;
-    template<class... T> Address call(const char* fn, const T... args);
-    Address literal(const char* type, const std::string& value);
-    Address ints(const std::vector<int64_t>& xs);
-    Address bits(const std::set<int>& vars);
+    template<class... T> Address call(const char* fn, const T&... args);
+    void arg(Address a);
+    void arg(const std::string& value);
+    static std::string ints(const std::vector<int64_t>& xs);
+    static std::string bits(const std::set<int>& vars);
     void forget(std::initializer_list<Address> xs);
     void start(Address f);
     void learn();
@@ -101,11 +102,12 @@ private:
 
     enum class Part { change, flip, output, input } part = Part::output;
     bool was_output = false;
-    Address problem = -1;                // the input, then the output
+    Address problem = 0;                 // the input, then the output
     Address total = -1;                  // compares the counts of the input and of problem
     Address implied = -1;                // of the current part, with the clauses so far
     std::string steps;                   // those that are not written yet
-    Address formula = -1, copies = -1, small = -1, big = -1;
+    Address formula = -1, copies = -1;
+    std::string small, big;
     std::set<int> to;
     std::vector<int> group;              // by variable, for flip()
     Address output_problem = -1, to_output = -1, to_defs = -1, with_defs = -1;

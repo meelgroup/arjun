@@ -2250,10 +2250,11 @@ public:
         std::vector<std::pair<int, int>> defs; // variable, literal
     };
     // For a certificate in the language of github.com/chris-ai1/model-counting-proof-language, instead of the proof above. Its first
-    // line, with the library, is there already. The input has the sampling set of standalone_certify_indep(), or else that of cnf
+    // line, with the library and its "input" flag, is there already. The input has the sampling set of standalone_certify_indep(),
+    // or else that of cnf.
     struct UniCert {
         std::FILE* out = nullptr;
-        int64_t next = 0;           // the next address
+        int64_t next = 1;           // address 0 is the input
         // Opens the file `temp` for the certificate `name`: if that ends in .gz, what is written to it goes through gzip. nullptr
         // if it cannot. close() is false if something could not be written
         static std::FILE* open(const std::string& name, const std::string& temp);

@@ -842,7 +842,7 @@ void do_certify() {
     if (uni) {
         cert.out = ArjunNS::Arjun::UniCert::open(unicert_file, file);
         if (!cert.out) fail("cannot write " + file);
-        fputs("library simplify\n", cert.out);
+        fputs("library simplify input\n", cert.out);
     }
     std::string err;
     if (!arjun->standalone_certify_indep(cnf, input.in_file, !sat, input.get_sampl_vars(), minimized, file, err, uni ? &cert : nullptr))
