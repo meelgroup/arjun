@@ -59,6 +59,7 @@ std::unique_ptr<ArjunNS::Arjun> arjun;
 string input_file;
 string output_file;
 string certify_file;
+string defs_file;
 
 ArjunNS::SimpConf simp_conf;
 ArjunNS::Arjun::ElimToFileConf etof_conf;
@@ -369,6 +370,7 @@ void add_arjun_options() {
     myopt("--puuradistill", simp_conf.puura_distill, "Distillation inside Puura's simplification strategy. 1 = as scheduled, 0 = drop every distill token, 2 = drop only the ones that run before the first occ-bve");
     myopt("--distillremlevel", simp_conf.distill_rem_level, "Clause removal during Puura's distillation. 0 = never, 1 = only on a real conflict, 2 = also when a literal is positively implied. Levels below 2 keep gate clauses that BVE needs to recover definitions");
     myopt("--red", redundant_cls,"Also dump redundant clauses");
+    myopt("--defs", defs_file, "Also write to this file how to turn a solution of the simplified CNF into one of the input, see README. Every var of the simplified CNF is then determined by its sampling set");
 
     // Debug
     myopt("--renumber", etof_conf.do_renumber,"Renumber variables to start from 1...N in CNF.");
@@ -835,6 +837,55 @@ void do_certify() {
     cout << "c o [arjun] wrote the proof to '" << certify_file << "'" << endl;
 }
 
+// For samplers: like the simplification of UniGen
+void do_simplify_with_defs() {
+    if (output_file.empty() || mode != 0) {
+        cout << "ERROR: --defs needs an output file and --mode 0" << endl;
+        exit(EXIT_FAILURE);
+    }
+    ArjunNS::SimplifiedCNF cnf(fg);
+    cnf.set_need_aig();
+    read_in_a_file(input_file, &cnf, etof_conf.all_indep, fg);
+    if (cnf.get_num_no_touch()) {
+        cout << "ERROR: --defs does not support 'c p no-touch'" << endl;
+        exit(EXIT_FAILURE);
+    }
+    if (etof_conf.all_indep || !cnf.get_sampl_vars_set()) {
+        vector<uint32_t> all;
+        for(uint32_t v = 0; v < cnf.nVars(); v++) all.push_back(v);
+        cnf.set_sampl_vars(all, true);
+        cnf.set_opt_sampl_vars(all);
+    }
+    const bool all_indep = cnf.get_sampl_vars().size() == cnf.nVars();
+    {
+        // the definitions need a satisfiable input
+        CMSat::SATSolver s;
+        s.new_vars(cnf.nVars());
+        for(const auto& cl: cnf.get_clauses()) s.add_clause(cl);
+        if (s.solve() == CMSat::l_False) {
+            cout << "s UNSATISFIABLE" << endl;
+            exit(20);
+        }
+    }
+    if (do_pre_backbone) arjun->standalone_backbone(cnf);
+    const auto info = arjun->standalone_minimize_indep_info(cnf, iconf, all_indep);
+    // Multiplied out, but still in the clauses: whoever samples must pick their values
+    std::set<uint32_t> sampl(cnf.get_sampl_vars().begin(), cnf.get_sampl_vars().end());
+    sampl.insert(info.free_vars.begin(), info.free_vars.end());
+    if (!info.free_vars.empty()) cnf.set_multiplier_weight(cnf.fg->one());
+    cnf.set_sampl_vars(sampl, true);
+    cnf.set_opt_sampl_vars(sampl);
+    cnf.set_orig_clauses(cnf.get_clauses());
+    cnf.set_orig_sampl_vars(cnf.get_sampl_vars());
+
+    auto etof = etof_conf;
+    etof.all_indep = false;
+    etof.num_sbva_steps = 0; // its vars are not determined by the sampling set
+    arjun->standalone_elim_to_file(cnf, etof, simp_conf, iconf);
+    cnf.write_simpcnf(output_file, redundant_cls);
+    cnf.write_sample_defs(defs_file);
+}
+
 void do_backward_pass() {
     ArjunNS::SimplifiedCNF cnf(fg);
     read_in_a_file(input_file, &cnf, etof_conf.all_indep, fg);
@@ -1006,7 +1057,8 @@ int main(int argc, char** argv) {
     } else if (synthesis || qbf2) {
         do_synth_2qbf();
     } else {
-        do_backward_pass();
+        if (!defs_file.empty()) do_simplify_with_defs();
+        else do_backward_pass();
     }
     cout << "c o [arjun] All done. T: " << std::setprecision(2) << std::fixed
         << (cpuTime() - start_time) << endl;

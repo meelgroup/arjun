@@ -1,0 +1,6 @@
+c RUN: %expect_exit 20 %arjun --defs %t.defs %s %t.cnf > %t.log
+p cnf 2 4
+1 2 0
+-1 2 0
+1 -2 0
+-1 -2 0
