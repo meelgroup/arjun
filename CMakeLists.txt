@@ -594,6 +594,7 @@ if(ENABLE_TESTING)
     add_subdirectory(tests/verilog)
     add_subdirectory(tests/cstrategy)
     add_subdirectory(tests/certify)
+    add_subdirectory(tests/defs)
 endif()
 
 # -----------------------------------------------------------------------------

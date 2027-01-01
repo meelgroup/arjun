@@ -1,0 +1,2 @@
+c RUN: %arjun --defs %t.defs %s %t.cnf > %t.log && %check_defs %s %t.cnf %t.defs
+p cnf 4 0

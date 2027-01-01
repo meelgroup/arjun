@@ -164,6 +164,9 @@ Arjun supports several top-level modes, selected via command-line flags:
   arguments.
 - **Weighted counting preprocess** — pass a CNF as an input, and a new file
   like `output.cnf` as an output, and Arjun will produce a simplified CNF
+- **Simplify for sampling (`--defs`)** — also write how to turn a solution of
+  the simplified CNF into a solution of the input, see
+  [Extending solutions](#extending-solutions---defs)
 - **Synthesis (`--synth`)** — compute a skolem function for each
   non-input variable in terms of the projection-set variables via CEGR-style
 counterexample-guided repair. The output file is required: the skolem
@@ -188,6 +191,35 @@ functions, as Verilog (`.v`) or as an AIG (`.aig`):
   Both `--synth` and `--2qbf` first try to cover all inputs with a few
   models of the CNF, which gives up by itself when it is not converging. Its
   budget is `--cover` (a work measure, not a time limit); `--cover 0` turns it off.
+
+### Extending solutions (`--defs`)
+
+```shell
+./arjun --defs input.defs input.cnf output.cnf
+```
+
+Sample (or enumerate) the solutions of `output.cnf`, then extend each of them
+to the variables of `input.cnf` using `input.defs`. If all variables are in the
+sampling set, this maps the solutions of `output.cnf`, together with the values
+of the `f` variables, one-to-one to those of `input.cnf`. So uniform samples stay
+uniform. Variables of `output.cnf` outside of its `c p show` are determined by
+those in it.
+
+The file starts with `p defs INPUT_VARS OUTPUT_VARS`. Go through its lines in
+order, each gives the value of `V`. IDs above `INPUT_VARS` are helper gates, and
+a negative literal is a negation:
+
+| Line      | Value of `V`                                                                    |
+| --------- | ------------------------------------------------------------------------------- |
+| `n V L`   | that of literal `L` of `output.cnf`                                             |
+| `f V`     | any, pick it at random. It is not in `output.cnf`                               |
+| `a V X Y` | `X AND Y`                                                                       |
+| `d V X`   | `X`                                                                             |
+| `t V`     | true                                                                            |
+| `u V`     | not determined by the sampling set, use a SAT solver                            |
+
+An unsatisfiable input gives `s UNSATISFIABLE`, exit code 20, and no files.
+Weights and `c p no-touch` are not supported here.
 
 ## Tools
 

@@ -1934,6 +1934,9 @@ public:
 
     // Verilog: only the functions over the orig sampl vars, no CNF
     void write_aig_def_to_verilog(const std::string& fname) const;
+
+    // How to turn a solution of this CNF into one of the input, as text. See "Extending solutions" in the README
+    void write_sample_defs(const std::string& fname) const;
     void read_aig_defs_from_verilog(const std::string& fname);
 
     [[nodiscard]] std::vector<CMSat::lbool> extend_sample(const std::vector<CMSat::lbool>& sample, const bool relaxed = false) const;

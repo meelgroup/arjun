@@ -1576,6 +1576,72 @@ DLL_PUBLIC void SimplifiedCNF::write_aig_def_to_verilog(const string& fname) con
     cout << "c o Wrote Verilog AIG: " << fname << endl;
 }
 
+DLL_PUBLIC void SimplifiedCNF::write_sample_defs(const string& fname) const {
+    assert(get_need_aig());
+    ofstream out(fname);
+    if (!out) {
+        cerr << "ERROR: Cannot open file for writing: " << fname << endl;
+        exit(EXIT_FAILURE);
+    }
+    vector<char> constrained(defs.size(), 0);
+    for(const auto& cl: orig_clauses) for(const auto& l: cl) constrained[l.var()] = 1;
+
+    out << "p defs " << defs.size() << " " << nVars() << "\n";
+    vector<char> var_done(defs.size(), 0);
+    for(uint32_t v = 0; v < defs.size(); v++) {
+        const auto it = orig_to_new_var.find(v);
+        if (it != orig_to_new_var.end()) out << "n " << v+1 << " " << it->second << "\n";
+        else if (defs[v] == nullptr) {
+            const bool free = orig_sampl_vars.count(v) || !constrained[v];
+            out << (free ? "f " : "u ") << v+1 << "\n";
+        } else continue;
+        var_done[v] = 1;
+    }
+
+    // Iterative: deep AIGs overflow the stack
+    std::unordered_map<uint64_t, int64_t> node_to_lit;
+    int64_t next_id = defs.size()+1;
+    struct Todo { const AIG* node; uint32_t var; };
+    vector<Todo> todo;
+    auto lit_of = [&](const aig_lit& a) {
+        const int64_t l = node_to_lit.at(a->nid);
+        return a.neg ? -l : l;
+    };
+    for(uint32_t root = 0; root < defs.size(); root++) {
+        if (var_done[root]) continue;
+        todo.push_back({nullptr, root});
+        while(!todo.empty()) {
+            const auto [node, var] = todo.back();
+            if (node == nullptr) {
+                if (var_done[var]) { todo.pop_back(); continue; }
+                const auto& def = defs[var];
+                if (!node_to_lit.count(def->nid)) { todo.push_back({def.get(), 0}); continue; }
+                out << "d " << var+1 << " " << lit_of(def) << "\n";
+                var_done[var] = 1;
+            } else if (!node_to_lit.count(node->nid)) {
+                if (node->type == AIGT::t_lit) {
+                    if (!var_done[node->var]) { todo.push_back({nullptr, node->var}); continue; }
+                    node_to_lit[node->nid] = (int64_t)node->var+1;
+                } else if (node->type == AIGT::t_const) {
+                    out << "t " << next_id << "\n";
+                    node_to_lit[node->nid] = next_id++;
+                } else {
+                    const bool need_l = !node_to_lit.count(node->l->nid);
+                    const bool need_r = !node_to_lit.count(node->r->nid);
+                    if (need_r) todo.push_back({node->r.get(), 0});
+                    if (need_l) todo.push_back({node->l.get(), 0});
+                    if (need_l || need_r) continue;
+                    out << "a " << next_id << " " << lit_of(node->l) << " " << lit_of(node->r) << "\n";
+                    node_to_lit[node->nid] = next_id++;
+                }
+            }
+            todo.pop_back();
+        }
+    }
+    out.close();
+    cout << "c o Wrote sample definitions: " << fname << endl;
+}
+
 // Only the functions and their inputs are in the file: there is no CNF
 DLL_PUBLIC void SimplifiedCNF::read_aig_defs_from_verilog(const string& fname) {
     ifstream in(fname);
