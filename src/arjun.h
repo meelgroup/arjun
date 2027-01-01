@@ -2261,6 +2261,10 @@ public:
         static bool close(const std::string& name, std::FILE* f);
         // The certificate goes on with a search on the output. Otherwise this is its end, for the library "simplify"
         bool for_search = false;
+        // The input has weights, and the library is "warjun": its address 0 is a weighted problem. Only for_search, and
+        // only for standalone_certify(). Arjun's output keeps the variables and the projection of the input, so the weights of the
+        // input are those of the output: wmove of that library takes its count back to the input
+        bool weighted = false;
 
         // Of what is there now: the output as a Problem, and the Reduced that compares its count with that of the input
         int64_t problem = -1;
@@ -2270,6 +2274,8 @@ public:
         std::set<int> shown;
         std::set<int> determines;
         int64_t determined = -1;
+        // With weighted: the clauses of the output, as clauses that follow from the input (an Implied), for wmove
+        int64_t kept = -1;
     };
     // fname: without unicert the proof, otherwise only the start of the names of temporary files
     bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,

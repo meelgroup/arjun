@@ -934,7 +934,12 @@ bool ArjunInt::write_certificate(const SimplifiedCNF& cnf, const vector<vector<L
     } remove_logs{conf.certify_logs};
     const double start = cpuTime();
     // For a circuit they do not matter: it has all models
-    if ((!certified || unicert) && (cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one())) { err = "weights are not supported"; return false; }
+    // With weights: only for a search over the output in the library "warjun", which has the weights of the input. The output keeps its
+    // variables and projection, so the weights stay where they are; Arjun's own factor and weights are for the counter only
+    const bool weighted = cnf.get_weighted() || !cnf.get_multiplier_weight()->is_one();
+    const bool weights_ok = unicert && unicert->weighted && unicert->for_search && !change;
+    if ((!certified || unicert) && weighted && !weights_ok) { err = "weights are not supported"; return false; }
+    if (unicert && unicert->weighted && !weights_ok) { err = "a weighted certificate is only for a search after standalone_certify()"; return false; }
     Output output(cnf, unsat);
     if (!output.ok()) { err = output.err; return false; }
     StepLog steps(fname + ".steps");
