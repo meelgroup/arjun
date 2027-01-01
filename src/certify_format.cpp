@@ -108,7 +108,7 @@ template<class T> static void add_list(string& out, const T& xs) {
 UniCertFormat::UniCertFormat(ArjunNS::Arjun::UniCert& _cert, const int _nvars, const Clauses& _in, const set<int>& _proj) :
         cert(_cert), nvars(_nvars), in(_in), proj(_proj), last_var(_nvars) {
     // The functions of arjun.lib take a problem without weights
-    if (cert.weighted) problem = call("unweighted", Address{0});
+    if (cert.weighted) problem = call("unweighted", Address{cert.input});
 }
 
 void UniCertFormat::flush() {

@@ -2276,6 +2276,9 @@ public:
         int64_t determined = -1;
         // With weighted: the clauses of the output, as clauses that follow from the input (an Implied), for wmove
         int64_t kept = -1;
+        // With weighted: the address of the weighted problem of the input. It is the input itself, 0, unless the input has a factor
+        // ('c MUST MULTIPLY BY', library "scaled"): then the caller has taken the problem out of the input first
+        int64_t input = 0;
     };
     // fname: without unicert the proof, otherwise only the start of the names of temporary files
     bool standalone_certify(const SimplifiedCNF& cnf, const std::vector<std::vector<CMSat::Lit>>& input, bool unsat,
